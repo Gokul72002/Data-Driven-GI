@@ -1,0 +1,50 @@
+# Hit a Bit
+
+**Game concept**: A high‑energy, one‑button arcade game where the player rides a vehicle and smashes incoming cars, trucks, and buses with a powerful leg strike. The action is synced to a pumping soundtrack, with quick “leg‑day” text overlays for humor.
+
+**Core mechanics**
+- Player rides a forward‑moving vehicle (bike, scooter, or hover‑board).
+- Press **Space / Tap** to launch a leg strike.
+- The strike can hit obstacles directly in front, to the left, or to the right of the player.
+- Each hit awards points, combos, and visual “splatter” effects.
+- A timer or endless‑run mode pushes the player to survive longer.
+
+**Target one‑day MVP**
+1. Set up a Unity 3D project.
+2. Create a simple track (road) and a player vehicle prefab.
+3. Add a leg‑strike collider that appears on button press.
+4. Populate the scene with placeholder vehicle models (download free low‑poly cars).
+5. Add basic scoring, UI, and a looping high‑energy music track.
+6. Polish with particle effects, sound FX, and quick text overlays.
+
+**Asset checklist** (free sources)
+- **Player vehicle** – low‑poly bike/scooter (OpenGameArt, Kenney, Poly Haven).
+- **Leg model** – simple rigged leg mesh (BlendSwap, Sketchfab CC0). Animate a kick swing in Blender.
+- **Enemy vehicles** – assorted low‑poly cars, trucks, buses (Kenney “Vehicle Pack”).
+- **Environment** – road tiles, roadside props, skybox (Kenney, Poly Haven).
+- **Particle effects** – spark, dust, blood‑splatter (Unity Particle Pack).
+- **Audio** – high‑energy EDM loop (Free Music Archive, Incompetech), “kick” SFX, crash SFX (Freesound.org).
+- **UI elements** – score counter, timer, combo meter (Kenney UI Pack).
+- **Text overlay font** – bold modern font (Google Fonts – ‘Bebas Neue’).
+
+**Development timeline (≈ 8 h)**
+| Time | Task |
+|------|------|
+| 0‑30 min | Create Unity project, import Standard Assets, set up folder hierarchy (`Assets/Hit a Bit/`) |
+| 30‑60 min | Import/prepare free models, set up road prefab and player vehicle |
+| 60‑90 min | Model & animate leg in Blender, export FBX, set up animation controller |
+| 90‑120 min | Script player control (move forward, capture input, trigger leg strike) |
+| 120‑150 min | Create enemy spawn system, attach colliders for hit detection |
+| 150‑180 min | Implement scoring, combo logic, UI canvas |
+| 180‑210 min | Add particle & sound effects, sync with music beat |
+| 210‑240 min | Polish: camera follow, quick play‑testing, bug fixes, build for Windows |
+
+**Next steps**
+1. Download the listed assets and place them under `Assets/Hit a Bit/Models/`.
+2. In Blender, rig the leg mesh and export the animation as `LegKick.fbx`.
+3. Open Unity, import the FBX, create a prefab `LegStrike` with the animation.
+4. Start coding the simple scripts (Movement, LegStrike, Spawner, ScoreManager).
+5. Test, iterate, and build.
+
+Feel free to ask for deeper details on any of the scripts, Unity setup, or asset pipelines!
+
