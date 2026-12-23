@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 7d7dc75d398bbaa4e9a7dd0fe1d668af
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 11400000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Settings/Build Profiles/Windows.asset
+  uploadId: 1079298

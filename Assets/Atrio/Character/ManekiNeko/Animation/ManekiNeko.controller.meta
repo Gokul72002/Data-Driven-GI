@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 09dda79343adb2548b0e588cdb56c0fe
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Character/ManekiNeko/Animation/ManekiNeko.controller
+  uploadId: 1079298

@@ -1,0 +1,16 @@
+fileFormatVersion: 2
+guid: ef550ed991bc05e43b366a64d2a5704d
+ShaderImporter:
+  externalObjects: {}
+  defaultTextures: []
+  nonModifiableTextures: []
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/VFX/Fireflies/SimpleEmissiveParticles.shader
+  uploadId: 1079298

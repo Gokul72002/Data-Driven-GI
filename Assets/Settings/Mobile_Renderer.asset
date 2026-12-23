@@ -21,6 +21,10 @@ MonoBehaviour:
     downsampleAO: 0
     blurDepthSensitivity: 9.81
     blurNormalPower: 14
+    indirectBounceIntensity: 1.8
+    bounceColorSaturation: 1.4
+    indirectRoomFill: 0.12
+    giDirectionalContrast: 1.35
     directAOStrength: 0.299
     indirectAOStrength: 1
     skyAmbientKeep: 0
@@ -32,6 +36,21 @@ MonoBehaviour:
   m_VolumeBakeCompute: {fileID: 7200000, guid: b48b00820b001e54cb51a21890aa1b75, type: 3}
   m_EdgeAOShader: {fileID: 4800000, guid: 2bf7237d96141b94aa5285ba59fc07dd, type: 3}
   m_CompositeShader: {fileID: 4800000, guid: 9c53a42be43240245b968ebb16d388e1, type: 3}
+--- !u!114 &-1787647746650048756
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3d298a8f54a6bbf45a40e3508bbe0662, type: 3}
+  m_Name: SurfaceBounceRendererFeature
+  m_EditorClassIdentifier: Assembly-CSharp::FunGame.SurfaceBounceGI.SurfaceBounceRendererFeature
+  m_Active: 1
+  m_CompositeShader: {fileID: 4800000, guid: 0ca713ad9ca2f184ab798bacc2b9fa6e, type: 3}
+  globalBounceMultiplier: 1
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -58,7 +77,8 @@ MonoBehaviour:
     probeVolumeBlendStatesCS: {fileID: 0}
   m_RendererFeatures:
   - {fileID: -2048145412848840208}
-  m_RendererFeatureMap: f091cc3a998693e3
+  - {fileID: -1787647746650048756}
+  m_RendererFeatureMap: f091cc3a998693e30c776585d8ff30e7
   m_UseNativeRenderPass: 1
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}

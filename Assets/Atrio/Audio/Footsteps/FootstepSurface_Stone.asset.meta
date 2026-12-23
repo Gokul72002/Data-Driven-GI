@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 88bb3dc221b99e84cae3f5d6e8337586
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 11400000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Audio/Footsteps/FootstepSurface_Stone.asset
+  uploadId: 1079298

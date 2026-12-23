@@ -1,0 +1,9 @@
+fileFormatVersion: 2
+guid: f039a43bdf6abc648b80d5e0b937e4be
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Scripts/Boids/Editor/BoidsSwarmSequencerEditor.cs
+  uploadId: 1079298

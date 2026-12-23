@@ -1,0 +1,16 @@
+fileFormatVersion: 2
+guid: 1f77067a1c7eba74b9af5487f5a324f6
+ShaderImporter:
+  externalObjects: {}
+  defaultTextures: []
+  nonModifiableTextures: []
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Scripts/QualityTiers/QualityTierBenchmark.shader
+  uploadId: 1079298

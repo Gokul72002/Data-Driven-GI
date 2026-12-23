@@ -1,0 +1,16 @@
+fileFormatVersion: 2
+guid: 45807e0bbcbbc6540bd062efbbc8aa3a
+ShaderImporter:
+  externalObjects: {}
+  defaultTextures: []
+  nonModifiableTextures: []
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Shaders/Pond.shader
+  uploadId: 1079298

@@ -1,0 +1,16 @@
+fileFormatVersion: 2
+guid: 93340db16fa21c34c9485d4f9e230917
+ShaderImporter:
+  externalObjects: {}
+  defaultTextures: []
+  nonModifiableTextures: []
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/VFX/GIEmitter.shader
+  uploadId: 1079298

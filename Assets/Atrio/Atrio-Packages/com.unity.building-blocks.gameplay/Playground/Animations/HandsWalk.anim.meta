@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: c9554366b7c647be9363546c64a70bf3
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 7400000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Atrio-Packages/com.unity.building-blocks.gameplay/Playground/Animations/HandsWalk.anim
+  uploadId: 1079298

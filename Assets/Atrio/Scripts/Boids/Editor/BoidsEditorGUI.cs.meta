@@ -1,0 +1,9 @@
+fileFormatVersion: 2
+guid: 511a1209c6c7bdd4da9f4df46b22b67e
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Scripts/Boids/Editor/BoidsEditorGUI.cs
+  uploadId: 1079298

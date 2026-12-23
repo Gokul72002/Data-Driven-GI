@@ -1,0 +1,14 @@
+fileFormatVersion: 2
+guid: 11e9c3a4df29f40eb9ba10df3dbe6f01
+AssemblyDefinitionImporter:
+  externalObjects: {}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Atrio-Packages/com.unity.building-blocks.touch-input/Runtime/Pipeline/Unity.BuildingBlocks.TouchInput.Pipeline.asmdef
+  uploadId: 1079298

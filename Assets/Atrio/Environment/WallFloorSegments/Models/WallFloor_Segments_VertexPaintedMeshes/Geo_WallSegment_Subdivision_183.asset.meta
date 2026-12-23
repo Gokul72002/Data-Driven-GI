@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 755adeecac0d5dd41b455d90e5504f6d
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 4300000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Environment/WallFloorSegments/Models/WallFloor_Segments_VertexPaintedMeshes/Geo_WallSegment_Subdivision_183.asset
+  uploadId: 1079298

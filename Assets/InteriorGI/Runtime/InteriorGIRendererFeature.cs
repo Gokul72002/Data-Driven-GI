@@ -38,8 +38,16 @@ namespace FunGame.InteriorGI
         [Range(1f, 32f)] public float blurNormalPower = 14.0f;
 
         [Header("Lighting & GI Balance")]
+        [Tooltip("Global strength of localized surface-to-surface albedo bounce / color bleeding.")]
+        [Range(0f, 5f)] public float indirectBounceIntensity = 1.8f;
+        [Tooltip("Saturation boost for color bleeding in linear space so bounced wall/floor colors read vividly after tonemapping.")]
+        [Range(0f, 2.5f)] public float bounceColorSaturation = 1.4f;
+        [Tooltip("Flat direct-to-indirect room fill. Keep low (0.05-0.2) for strong luminance separation between lit, indirect, recessed, and corner areas.")]
+        [Range(0f, 2f)] public float indirectRoomFill = 0.12f;
+        [Tooltip("L1 SH directional contrast. Higher values give stronger value separation between differently oriented faces in shadow.")]
+        [Range(0.5f, 2.5f)] public float giDirectionalContrast = 1.35f;
         [Range(0f, 1f)] public float directAOStrength = 0.28f;
-        [Range(0f, 1.5f)] public float indirectAOStrength = 1.0f;
+        [Range(0f, 1.5f)] public float indirectAOStrength = 1.15f;
         [Tooltip("0 removes outdoor skybox ambient inside rooms so interior contrast shines; 1 keeps full Unity skybox ambient.")]
         [Range(0f, 1f)] public float skyAmbientKeep = 0.02f;
         [Range(0f, 2f)] public float specularBounceStrength = 0.75f;
@@ -268,19 +276,24 @@ namespace FunGame.InteriorGI
         private static readonly int s_LightColorBounceId = Shader.PropertyToID("_LightColorBounce");
         private static readonly int s_LightAreaRightId = Shader.PropertyToID("_LightAreaRight");
         private static readonly int s_LightAreaUpId = Shader.PropertyToID("_LightAreaUp");
+        private static readonly int s_LightRsmShapeId = Shader.PropertyToID("_LightRsmShape");
         private static readonly int s_BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int s_ColorId = Shader.PropertyToID("_Color");
         private static readonly int s_BaseMapId = Shader.PropertyToID("_BaseMap");
         private static readonly int s_MainTexId = Shader.PropertyToID("_MainTex");
         private static readonly int s_BaseMapSTId = Shader.PropertyToID("_BaseMap_ST");
+        private static readonly int s_RsmBaseColorId = Shader.PropertyToID("_RSM_BaseColor");
+        private static readonly int s_RsmBaseMapId = Shader.PropertyToID("_RSM_BaseMap");
+        private static readonly int s_RsmBaseMapSTId = Shader.PropertyToID("_RSM_BaseMap_ST");
 
         // Persistent GPU cache resources
         private RenderTexture m_ShadowAtlasColor;
         private RenderTexture m_ShadowAtlasDepth;
         private RenderTexture m_RsmFluxRT;
         private RenderTexture m_RsmNormalRT;
+        private RenderTexture m_RsmPositionRT;
         private RenderTexture m_RsmDepthRT;
-        private readonly RenderTargetIdentifier[] m_RsmMrts = new RenderTargetIdentifier[2];
+        private readonly RenderTargetIdentifier[] m_RsmMrts = new RenderTargetIdentifier[3];
         private Texture3D m_FallbackTex3D;
 
         private GraphicsBuffer m_LightGpuBuffer;
@@ -376,6 +389,17 @@ namespace FunGame.InteriorGI
                 m_RsmNormalRT.Create();
             }
 
+            if (m_RsmPositionRT == null || !m_RsmPositionRT.IsCreated())
+            {
+                m_RsmPositionRT = new RenderTexture(RsmSize, RsmSize, 0, GraphicsFormat.R16G16B16A16_SFloat)
+                {
+                    name = "_InteriorGI_RSMPosition",
+                    filterMode = FilterMode.Point,
+                    wrapMode = TextureWrapMode.Clamp
+                };
+                m_RsmPositionRT.Create();
+            }
+
             if (m_RsmDepthRT == null || !m_RsmDepthRT.IsCreated())
             {
                 m_RsmDepthRT = new RenderTexture(RsmSize, RsmSize, 16, GraphicsFormat.None)
@@ -387,6 +411,7 @@ namespace FunGame.InteriorGI
 
             m_RsmMrts[0] = m_RsmFluxRT;
             m_RsmMrts[1] = m_RsmNormalRT;
+            m_RsmMrts[2] = m_RsmPositionRT;
 
             if (m_FallbackTex3D == null)
             {
@@ -414,6 +439,7 @@ namespace FunGame.InteriorGI
             ReleaseRT(ref m_ShadowAtlasDepth);
             ReleaseRT(ref m_RsmFluxRT);
             ReleaseRT(ref m_RsmNormalRT);
+            ReleaseRT(ref m_RsmPositionRT);
             ReleaseRT(ref m_RsmDepthRT);
 
             if (m_FallbackTex3D != null)
@@ -548,6 +574,7 @@ namespace FunGame.InteriorGI
             public RenderTexture shadowAtlasDepth;
             public RenderTexture rsmFluxRT;
             public RenderTexture rsmNormalRT;
+            public RenderTexture rsmPositionRT;
             public RenderTexture rsmDepthRT;
             public RenderTargetIdentifier[] rsmMrts;
             public Material shadowRsmMat;
@@ -556,6 +583,9 @@ namespace FunGame.InteriorGI
             public GraphicsBuffer vplBuffer;
             public MaterialPropertyBlock rsmMpb;
             public int visibleLightCount;
+            public float indirectBounceIntensity;
+            public float bounceColorSaturation;
+            public float indirectRoomFill;
             public Matrix4x4 cameraView;
             public Matrix4x4 cameraProj;
             public int cameraPixelWidth;
@@ -639,6 +669,7 @@ namespace FunGame.InteriorGI
                     cacheData.shadowAtlasDepth = m_ShadowAtlasDepth;
                     cacheData.rsmFluxRT = m_RsmFluxRT;
                     cacheData.rsmNormalRT = m_RsmNormalRT;
+                    cacheData.rsmPositionRT = m_RsmPositionRT;
                     cacheData.rsmDepthRT = m_RsmDepthRT;
                     cacheData.rsmMrts = m_RsmMrts;
                     cacheData.shadowRsmMat = m_ShadowRsmMat;
@@ -647,6 +678,9 @@ namespace FunGame.InteriorGI
                     cacheData.vplBuffer = m_VplBuffer;
                     cacheData.rsmMpb = m_RsmMpb;
                     cacheData.visibleLightCount = m_VisibleLights.Count;
+                    cacheData.indirectBounceIntensity = m_Settings.indirectBounceIntensity;
+                    cacheData.bounceColorSaturation = m_Settings.bounceColorSaturation;
+                    cacheData.indirectRoomFill = m_Settings.indirectRoomFill;
                     cacheData.cameraView = cameraData.GetViewMatrix();
                     cacheData.cameraProj = cameraData.GetProjectionMatrix();
                     cacheData.cameraPixelWidth = cameraData.cameraTargetDescriptor.width;
@@ -876,7 +910,8 @@ namespace FunGame.InteriorGI
             InteriorGIRoomVolume v = m_VisibleVolumes[index];
             float minDim = Mathf.Max(0.1f, Mathf.Min(v.size.x, Mathf.Min(v.size.y, v.size.z)));
             float edgeBlendNorm = Mathf.Clamp(v.edgeBlendDistance / minDim, 0.02f, 0.5f);
-            Vector4 volParams = new Vector4(1f, edgeBlendNorm, v.indirectBoost, 0f);
+            float contrast = m_Settings != null ? m_Settings.giDirectionalContrast : 1.35f;
+            Vector4 volParams = new Vector4(1f, edgeBlendNorm, v.indirectBoost, contrast);
 
             if (index == 0)
             {
@@ -974,6 +1009,8 @@ namespace FunGame.InteriorGI
                             light.lightType == InteriorLightType.AreaRect ? 1f : 0f));
                         cmd.SetGlobalVector(s_LightAreaRightId, new Vector4(right.x, right.y, right.z, light.width));
                         cmd.SetGlobalVector(s_LightAreaUpId, new Vector4(up.x, up.y, up.z, light.height));
+                        float bdSlope = Mathf.Tan(Mathf.Clamp(light.barnDoorAngle, 1f, 89f) * Mathf.Deg2Rad);
+                        cmd.SetGlobalVector(s_LightRsmShapeId, new Vector4(light.doubleSided ? 1f : 0f, bdSlope, light.spotSoftness, 0f));
 
                         DrawOccludersPass(cmd, data.tempOccluders, data.shadowRsmMat, 2, data.rsmMpb);
 
@@ -982,13 +1019,15 @@ namespace FunGame.InteriorGI
 
                         cmd.SetComputeTextureParam(data.volumeBakeCompute, 0, "_RSMFluxTex", data.rsmFluxRT);
                         cmd.SetComputeTextureParam(data.volumeBakeCompute, 0, "_RSMNormalTex", data.rsmNormalRT);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 0, "_RSMPositionTex", data.rsmPositionRT);
                         cmd.SetComputeBufferParam(data.volumeBakeCompute, 0, "_VPLWriteBuffer", data.vplBuffer);
                         cmd.SetComputeMatrixParam(data.volumeBakeCompute, "_RSMInvViewProj", (proj * view).inverse);
                         cmd.SetComputeVectorParam(data.volumeBakeCompute, "_RSMLightOriginRange", new Vector4(renderOrigin.x, renderOrigin.y, renderOrigin.z, light.range + (pos - renderOrigin).magnitude));
                         cmd.SetComputeIntParam(data.volumeBakeCompute, "_VPLWriteOffset", vplOffset);
                         cmd.SetComputeIntParam(data.volumeBakeCompute, "_RSMGridDim", rsmGridDim);
                         cmd.SetComputeIntParam(data.volumeBakeCompute, "_RSMTexSize", RsmSize);
-                        cmd.SetComputeFloatParam(data.volumeBakeCompute, "_VPLRange", light.range * 1.2f);
+                        cmd.SetComputeFloatParam(data.volumeBakeCompute, "_VPLRange", light.range * 1.25f);
+                        cmd.SetComputeFloatParam(data.volumeBakeCompute, "_BounceColorSaturation", data.bounceColorSaturation);
                         cmd.SetComputeIntParam(data.volumeBakeCompute, "_ClearVPL", 0);
                         cmd.DispatchCompute(data.volumeBakeCompute, 0, 1, 1, 1);
                     }
@@ -1029,6 +1068,7 @@ namespace FunGame.InteriorGI
                     cmd.SetComputeMatrixParam(data.volumeBakeCompute, "_VolumeNormToWorld", vol.VolumeNormalizedToWorld);
                     cmd.SetComputeVectorParam(data.volumeBakeCompute, "_GridResolution", new Vector4(res.x, res.y, res.z, vol.indirectBoost));
                     cmd.SetComputeVectorParam(data.volumeBakeCompute, "_BaseRoomAmbient", new Vector4(baseLin.r, baseLin.g, baseLin.b, vol.bounceDiffusion));
+                    cmd.SetComputeVectorParam(data.volumeBakeCompute, "_IndirectBounceParams", new Vector4(data.indirectBounceIntensity, data.indirectRoomFill, 0f, 0f));
                     cmd.SetComputeIntParam(data.volumeBakeCompute, "_VolumeLightCount", data.visibleLightCount);
                     cmd.SetComputeIntParam(data.volumeBakeCompute, "_VolumeVPLCount", MaxVplCapacity);
 
@@ -1041,19 +1081,32 @@ namespace FunGame.InteriorGI
                     cmd.SetComputeTextureParam(data.volumeBakeCompute, 1, "_OutL1Z", vol.volumeL1Z);
                     cmd.DispatchCompute(data.volumeBakeCompute, 1, gx, gy, gz);
 
-                    // 2-step multi-bounce diffusion (L0 -> Temp -> L0)
-                    if (vol.bounceDiffusion > 0.01f)
+                    // 2-step multi-bounce diffusion for BOTH L0 and L1X/Y/Z (keeps directionality consistent!)
+                    if (vol.bounceDiffusion > 0.01f && vol.volumeTempL1X != null)
                     {
                         cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_InL0", vol.volumeL0);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_InL1X", vol.volumeL1X);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_InL1Y", vol.volumeL1Y);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_InL1Z", vol.volumeL1Z);
                         cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_DiffOutL0", vol.volumeTemp);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_DiffOutL1X", vol.volumeTempL1X);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_DiffOutL1Y", vol.volumeTempL1Y);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_DiffOutL1Z", vol.volumeTempL1Z);
                         cmd.DispatchCompute(data.volumeBakeCompute, 2, gx, gy, gz);
 
                         cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_InL0", vol.volumeTemp);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_InL1X", vol.volumeTempL1X);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_InL1Y", vol.volumeTempL1Y);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_InL1Z", vol.volumeTempL1Z);
                         cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_DiffOutL0", vol.volumeL0);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_DiffOutL1X", vol.volumeL1X);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_DiffOutL1Y", vol.volumeL1Y);
+                        cmd.SetComputeTextureParam(data.volumeBakeCompute, 2, "_DiffOutL1Z", vol.volumeL1Z);
                         cmd.DispatchCompute(data.volumeBakeCompute, 2, gx, gy, gz);
                     }
 
                     vol.isDirty = false;
+                    vol.RequestProbeDebugReadback();
                 }
             }
 
@@ -1105,9 +1158,9 @@ namespace FunGame.InteriorGI
                             }
                         }
 
-                        cmd.SetGlobalColor(s_BaseColorId, baseCol.linear);
-                        cmd.SetGlobalTexture(s_BaseMapId, baseTex);
-                        cmd.SetGlobalVector(s_BaseMapSTId, st);
+                        cmd.SetGlobalColor(s_RsmBaseColorId, baseCol.linear);
+                        cmd.SetGlobalTexture(s_RsmBaseMapId, baseTex);
+                        cmd.SetGlobalVector(s_RsmBaseMapSTId, st);
                         cmd.DrawRenderer(mr, mat, s, passIndex);
                     }
                 }

@@ -1,0 +1,19 @@
+fileFormatVersion: 2
+guid: e097383a3dbb3473d815940d38fe2ea1
+ScriptedImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 2
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+  script: {fileID: 12385, guid: 0000000000000000e000000000000000, type: 0}
+  disableValidation: 0
+  unsupportedSelectorAction: 0
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Atrio-Packages/com.unity.building-blocks.touch-input/Editor/UI/Styles/core-light.uss
+  uploadId: 1079298

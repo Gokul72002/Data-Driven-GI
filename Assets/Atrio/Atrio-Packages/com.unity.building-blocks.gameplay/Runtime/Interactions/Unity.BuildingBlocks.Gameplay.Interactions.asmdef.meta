@@ -1,0 +1,14 @@
+fileFormatVersion: 2
+guid: 1e7151f1f0292464e9382bcd1a4f88be
+AssemblyDefinitionImporter:
+  externalObjects: {}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Atrio-Packages/com.unity.building-blocks.gameplay/Runtime/Interactions/Unity.BuildingBlocks.Gameplay.Interactions.asmdef
+  uploadId: 1079298

@@ -1,0 +1,14 @@
+fileFormatVersion: 2
+guid: d713d92cf42bd457b893640596062fa8
+AssemblyDefinitionImporter:
+  externalObjects: {}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Atrio-Packages/com.unity.building-blocks.gameplay/Editor/Unity.BuildingBlocks.Gameplay.Editor.asmdef
+  uploadId: 1079298

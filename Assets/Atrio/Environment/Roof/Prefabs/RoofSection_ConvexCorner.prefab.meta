@@ -1,0 +1,14 @@
+fileFormatVersion: 2
+guid: afc1cea1c1e75fe4f8ca02ad150ef303
+PrefabImporter:
+  externalObjects: {}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Environment/Roof/Prefabs/RoofSection_ConvexCorner.prefab
+  uploadId: 1079298

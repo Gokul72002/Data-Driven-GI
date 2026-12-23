@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: d2c33d9d0abdce84882034f3db2426ef
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 2
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Scripts/Audio/AudioEmitter.cs
+  uploadId: 1079298

@@ -1,0 +1,14 @@
+fileFormatVersion: 2
+guid: b89a8cc107b76bc4cabbd73227890b86
+PrefabImporter:
+  externalObjects: {}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Character/FirstPersonArms/Prefabs/FirstPersonPlayer.prefab
+  uploadId: 1079298

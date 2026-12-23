@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: e36697635884403ea49656f90dfa19ba
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Atrio-Packages/com.unity.building-blocks.gameplay/Runtime/Interactions/Steps/WaitStep.cs
+  uploadId: 1079298

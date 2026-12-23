@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: d6c63f789dfb4c039f9cebb83a36d602
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 7400000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Atrio-Packages/com.unity.building-blocks.gameplay/Playground/Animations/HandsLand.anim
+  uploadId: 1079298

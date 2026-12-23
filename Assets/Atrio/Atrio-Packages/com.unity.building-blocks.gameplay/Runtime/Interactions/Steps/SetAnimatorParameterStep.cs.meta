@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: 2ae504887b194a8ba22cc8e66306506c
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Atrio-Packages/com.unity.building-blocks.gameplay/Runtime/Interactions/Steps/SetAnimatorParameterStep.cs
+  uploadId: 1079298

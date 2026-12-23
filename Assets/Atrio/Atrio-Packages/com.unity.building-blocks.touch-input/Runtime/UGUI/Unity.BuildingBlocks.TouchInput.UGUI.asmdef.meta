@@ -1,0 +1,14 @@
+fileFormatVersion: 2
+guid: ee0a5a59958444db79f6be8dd9d54738
+AssemblyDefinitionImporter:
+  externalObjects: {}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Atrio-Packages/com.unity.building-blocks.touch-input/Runtime/UGUI/Unity.BuildingBlocks.TouchInput.UGUI.asmdef
+  uploadId: 1079298

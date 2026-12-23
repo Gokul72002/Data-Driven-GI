@@ -1,0 +1,14 @@
+fileFormatVersion: 2
+guid: e13bd4e0e56d3f0469774e0919f32d81
+PrefabImporter:
+  externalObjects: {}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Environment/WallFloorSegments/Prefabs/SingleDoorSegment.prefab
+  uploadId: 1079298

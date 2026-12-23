@@ -1,0 +1,14 @@
+fileFormatVersion: 2
+guid: 77679440303ba4bf292bbb70f9c084a9
+AssemblyDefinitionImporter:
+  externalObjects: {}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Atrio-Packages/com.unity.building-blocks.gameplay/Runtime/UGUI/Unity.BuildingBlocks.Gameplay.UGUI.asmdef
+  uploadId: 1079298

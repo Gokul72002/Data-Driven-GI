@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: e11d1f5095c0fbb47b18096c29b62f55
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 2100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Character/Cat/Materials/Cat_TuxedoBrown.mat
+  uploadId: 1079298

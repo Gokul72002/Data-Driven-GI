@@ -119,16 +119,34 @@ Shader "Hidden/InteriorGI/Composite"
                 return max(visibility, ((visibility * a + b) * visibility + c) * visibility);
             }
 
-            // Geomerics non-negative SH evaluation for smooth directional bounce light
-            half3 EvaluateNonNegativeSH(float3 l0, float3 l1x, float3 l1y, float3 l1z, float3 n)
+            // Smooth C1-continuous (cubic) 3D texture lookup to eliminate linear grid creases
+            void SampleVolumeSmooth(TEXTURE3D_PARAM(texL0, smp), TEXTURE3D(texL1X), TEXTURE3D(texL1Y), TEXTURE3D(texL1Z), float3 uvw, out float3 l0, out float3 l1x, out float3 l1y, out float3 l1z)
             {
-                float3 r0 = l0;
+                uint w, h, d;
+                texL0.GetDimensions(w, h, d);
+                float3 texDims = max(float3(w, h, d), 1.0);
+                float3 tc = uvw * texDims - 0.5;
+                float3 f = frac(tc);
+                float3 fSmooth = f * f * (3.0 - 2.0 * f);
+                float3 smoothUVW = (floor(tc) + fSmooth + 0.5) / texDims;
+
+                l0  = SAMPLE_TEXTURE3D_LOD(texL0,  smp, smoothUVW, 0).rgb;
+                l1x = SAMPLE_TEXTURE3D_LOD(texL1X, smp, smoothUVW, 0).rgb;
+                l1y = SAMPLE_TEXTURE3D_LOD(texL1Y, smp, smoothUVW, 0).rgb;
+                l1z = SAMPLE_TEXTURE3D_LOD(texL1Z, smp, smoothUVW, 0).rgb;
+            }
+
+            // Geomerics non-negative SH evaluation for smooth directional bounce light with crisp plane separation
+            half3 EvaluateNonNegativeSH(float3 l0, float3 l1x, float3 l1y, float3 l1z, float3 n, float contrast)
+            {
+                float3 r0 = max(l0, 0.0);
                 float3 r1 = l1x * n.x + l1y * n.y + l1z * n.z;
-                // Smooth directional contrast without negative ringing
                 float3 lenL1 = sqrt(l1x * l1x + l1y * l1y + l1z * l1z + 1e-6);
                 float3 q = 0.5 * (1.0 + clamp(r1 / lenL1, -1.0, 1.0));
-                float3 a = lenL1 / max(r0, 1e-4);
-                float3 sh = r0 * (1.0 - a) + r0 * a * (q * q * (3.0 - 2.0 * q) * 1.45);
+                // Clamp linearity to [0, 1] so r0 * (1 - a) never goes negative!
+                float3 a = saturate((lenL1 / max(r0, 1e-4)) * contrast);
+                float3 lobe = pow(q * q * (3.0 - 2.0 * q), max(contrast, 0.5));
+                float3 sh = r0 * (1.0 - a) + r0 * a * (lobe * 1.65);
                 return half3(max(0.0, sh));
             }
 
@@ -153,16 +171,16 @@ Shader "Hidden/InteriorGI/Composite"
 
                 if (_Vol0_Params.x > 0.5)
                 {
-                    float3 uvw = mul(_Vol0_WorldToNorm, float4(worldPos, 1.0)).xyz;
+                    float3 samplePos0 = worldPos + normalWS * 0.18;
+                    float3 uvw = mul(_Vol0_WorldToNorm, float4(samplePos0, 1.0)).xyz;
                     float w = ComputeVolumeWeight(uvw, _Vol0_Params.y);
                     if (w > 1e-4)
                     {
-                        float3 l0  = SAMPLE_TEXTURE3D_LOD(_Vol0_L0,  sampler_LinearClamp, uvw, 0).rgb;
-                        float3 l1x = SAMPLE_TEXTURE3D_LOD(_Vol0_L1X, sampler_LinearClamp, uvw, 0).rgb;
-                        float3 l1y = SAMPLE_TEXTURE3D_LOD(_Vol0_L1Y, sampler_LinearClamp, uvw, 0).rgb;
-                        float3 l1z = SAMPLE_TEXTURE3D_LOD(_Vol0_L1Z, sampler_LinearClamp, uvw, 0).rgb;
+                        float3 l0, l1x, l1y, l1z;
+                        SampleVolumeSmooth(TEXTURE3D_ARGS(_Vol0_L0, sampler_LinearClamp), _Vol0_L1X, _Vol0_L1Y, _Vol0_L1Z, uvw, l0, l1x, l1y, l1z);
 
-                        half3 gi = EvaluateNonNegativeSH(l0, l1x, l1y, l1z, normalWS) * _Vol0_Params.z;
+                        float contrast = max(_Vol0_Params.w, 0.5);
+                        half3 gi = EvaluateNonNegativeSH(l0, l1x, l1y, l1z, normalWS, contrast) * _Vol0_Params.z;
                         float3 dom = float3(dot(l1x, 0.333), dot(l1y, 0.333), dot(l1z, 0.333));
                         accumGI += gi * w;
                         accumDom += dom * w;
@@ -172,16 +190,16 @@ Shader "Hidden/InteriorGI/Composite"
 
                 if (_Vol1_Params.x > 0.5)
                 {
-                    float3 uvw = mul(_Vol1_WorldToNorm, float4(worldPos, 1.0)).xyz;
+                    float3 samplePos1 = worldPos + normalWS * 0.18;
+                    float3 uvw = mul(_Vol1_WorldToNorm, float4(samplePos1, 1.0)).xyz;
                     float w = ComputeVolumeWeight(uvw, _Vol1_Params.y);
                     if (w > 1e-4)
                     {
-                        float3 l0  = SAMPLE_TEXTURE3D_LOD(_Vol1_L0,  sampler_LinearClamp, uvw, 0).rgb;
-                        float3 l1x = SAMPLE_TEXTURE3D_LOD(_Vol1_L1X, sampler_LinearClamp, uvw, 0).rgb;
-                        float3 l1y = SAMPLE_TEXTURE3D_LOD(_Vol1_L1Y, sampler_LinearClamp, uvw, 0).rgb;
-                        float3 l1z = SAMPLE_TEXTURE3D_LOD(_Vol1_L1Z, sampler_LinearClamp, uvw, 0).rgb;
+                        float3 l0, l1x, l1y, l1z;
+                        SampleVolumeSmooth(TEXTURE3D_ARGS(_Vol1_L0, sampler_LinearClamp), _Vol1_L1X, _Vol1_L1Y, _Vol1_L1Z, uvw, l0, l1x, l1y, l1z);
 
-                        half3 gi = EvaluateNonNegativeSH(l0, l1x, l1y, l1z, normalWS) * _Vol1_Params.z;
+                        float contrast = max(_Vol1_Params.w, 0.5);
+                        half3 gi = EvaluateNonNegativeSH(l0, l1x, l1y, l1z, normalWS, contrast) * _Vol1_Params.z;
                         float3 dom = float3(dot(l1x, 0.333), dot(l1y, 0.333), dot(l1z, 0.333));
                         accumGI += gi * w;
                         accumDom += dom * w;
@@ -336,29 +354,34 @@ Shader "Hidden/InteriorGI/Composite"
                 if (NdotL <= 0.0)
                     return 0;
 
+                // Energy-conserving inverse-square falloff with smooth range windowing
                 float dist01 = saturate(centerDist / range);
                 float rangeFade = saturate(1.0 - pow(dist01, 4.0));
                 rangeFade *= rangeFade;
-                float atten = rangeFade / (1.0 + dist * dist * 0.35);
+                float atten = rangeFade / max(dist * dist + 0.15, 0.15);
 
-                // Single-sided AreaRect check & Unreal-style Barn Door rectangular beam shaping
+                // Smooth AreaRect horizon & rectangular barn-door shaping (eliminates hard perpendicular banding)
                 if (l.forwardAndType.w < 0.5)
                 {
                     float3 fwd = normalize(l.forwardAndType.xyz);
                     float planeDist = dot(centerToPos, fwd);
-                    if (l.shadowAtlasInfo.z < 0.5 && planeDist <= 0.0)
+                    float horizon = l.shadowAtlasInfo.z > 0.5 ? 1.0 : smoothstep(-0.08, 0.12, planeDist);
+                    if (horizon <= 1e-4)
                         return 0;
+
+                    float emitterCos = l.shadowAtlasInfo.z > 0.5 ? abs(dot(-L, fwd)) : saturate(dot(-L, fwd));
+                    float emitterShape = lerp(0.25, 1.0, emitterCos);
 
                     float absPlaneDist = abs(planeDist);
                     float localX = abs(dot(centerToPos, right));
                     float localY = abs(dot(centerToPos, up));
                     float maxExtentX = halfW + absPlaneDist * l.shadowAtlasInfo.y;
                     float maxExtentY = halfH + absPlaneDist * l.shadowAtlasInfo.y;
-                    float softMargin = max(0.05, absPlaneDist * l.giParams.w * 0.65);
+                    float softMargin = max(0.12, absPlaneDist * l.giParams.w * 0.65);
 
                     float barnX = 1.0 - smoothstep(maxExtentX - softMargin, maxExtentX + softMargin, localX);
                     float barnY = 1.0 - smoothstep(maxExtentY - softMargin, maxExtentY + softMargin, localY);
-                    atten *= barnX * barnY;
+                    atten *= horizon * emitterShape * barnX * barnY;
                 }
                 else if (l.forwardAndType.w < 1.5) // Spot cone shaping
                 {

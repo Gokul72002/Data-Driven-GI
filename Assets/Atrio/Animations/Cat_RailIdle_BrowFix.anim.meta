@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: c18df02b66b2b44458b036c4a1c9ab2f
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 7400000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Animations/Cat_RailIdle_BrowFix.anim
+  uploadId: 1079298

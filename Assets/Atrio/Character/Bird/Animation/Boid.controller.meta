@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: a10f4107ba70809438fadc7dbd0f53eb
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Character/Bird/Animation/Boid.controller
+  uploadId: 1079298

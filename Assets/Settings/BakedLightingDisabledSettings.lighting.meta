@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: b51471840ad206a4d880dfa6b492f276
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 4890085278179872738
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Settings/BakedLightingDisabledSettings.lighting
+  uploadId: 1079298

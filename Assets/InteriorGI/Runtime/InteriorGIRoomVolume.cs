@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
 
 namespace FunGame.InteriorGI
 {
@@ -27,12 +28,22 @@ namespace FunGame.InteriorGI
         [Tooltip("Minimum subtle ambient fill in completely occluded corners so interiors retain readable depth.")]
         public Color baseRoomAmbient = new Color(0.008f, 0.009f, 0.012f, 1f);
 
+        [Header("Debug Probe Visualization")]
+        [Tooltip("Draw 3D probe spheres inside the volume showing the stored indirect light and bounce color.")]
+        public bool showProbeGizmos = true;
+        [Range(0.04f, 0.45f)] public float probeGizmoRadius = 0.14f;
+        public bool showProbesOnlyWhenSelected = true;
+        [Range(0.5f, 4f)] public float probePreviewGain = 1.8f;
+
         // GPU 3D SH textures (L0 + L1X, L1Y, L1Z)
         public RenderTexture volumeL0 { get; private set; }
         public RenderTexture volumeL1X { get; private set; }
         public RenderTexture volumeL1Y { get; private set; }
         public RenderTexture volumeL1Z { get; private set; }
         public RenderTexture volumeTemp { get; private set; }
+        public RenderTexture volumeTempL1X { get; private set; }
+        public RenderTexture volumeTempL1Y { get; private set; }
+        public RenderTexture volumeTempL1Z { get; private set; }
 
         public Vector3Int GridResolution { get; private set; }
         [System.NonSerialized] public bool isDirty = true;
@@ -40,6 +51,12 @@ namespace FunGame.InteriorGI
         private Vector3 m_LastPos;
         private Quaternion m_LastRot;
         private Vector3 m_LastScale;
+
+#if UNITY_EDITOR
+        private Color[] m_ProbeColors;
+        private Vector3Int m_ProbeColorRes;
+        private bool m_ReadbackPending;
+#endif
 
         public Bounds WorldBounds
         {
@@ -94,6 +111,9 @@ namespace FunGame.InteriorGI
             volumeL1Y = CreateVolumeRT("InteriorGI_L1Y", res);
             volumeL1Z = CreateVolumeRT("InteriorGI_L1Z", res);
             volumeTemp = CreateVolumeRT("InteriorGI_Temp", res);
+            volumeTempL1X = CreateVolumeRT("InteriorGI_TempL1X", res);
+            volumeTempL1Y = CreateVolumeRT("InteriorGI_TempL1Y", res);
+            volumeTempL1Z = CreateVolumeRT("InteriorGI_TempL1Z", res);
             isDirty = true;
         }
 
@@ -131,6 +151,9 @@ namespace FunGame.InteriorGI
             ReleaseRT(volumeL1Y); volumeL1Y = null;
             ReleaseRT(volumeL1Z); volumeL1Z = null;
             ReleaseRT(volumeTemp); volumeTemp = null;
+            ReleaseRT(volumeTempL1X); volumeTempL1X = null;
+            ReleaseRT(volumeTempL1Y); volumeTempL1Y = null;
+            ReleaseRT(volumeTempL1Z); volumeTempL1Z = null;
         }
 
         private static void ReleaseRT(RenderTexture rt)
@@ -187,6 +210,41 @@ namespace FunGame.InteriorGI
             isDirty = true;
         }
 
+        public void RequestProbeDebugReadback()
+        {
+#if UNITY_EDITOR
+            if (!showProbeGizmos || m_ReadbackPending || volumeL0 == null || !volumeL0.IsCreated())
+                return;
+
+            Vector3Int res = GridResolution;
+            m_ReadbackPending = true;
+            AsyncGPUReadback.Request(volumeL0, 0, TextureFormat.RGBAFloat, req =>
+            {
+                m_ReadbackPending = false;
+                if (req.hasError || !req.done || this == null)
+                    return;
+
+                int count = res.x * res.y * res.z;
+                if (m_ProbeColors == null || m_ProbeColors.Length != count)
+                    m_ProbeColors = new Color[count];
+                m_ProbeColorRes = res;
+
+                int layers = Mathf.Min(req.layerCount, res.z);
+                for (int z = 0; z < layers; z++)
+                {
+                    var slice = req.GetData<Color>(z);
+                    int sliceOffset = z * res.x * res.y;
+                    int copyLen = Mathf.Min(slice.Length, res.x * res.y);
+                    for (int idx = 0; idx < copyLen; idx++)
+                    {
+                        m_ProbeColors[sliceOffset + idx] = slice[idx];
+                    }
+                }
+                UnityEditor.SceneView.RepaintAll();
+            });
+#endif
+        }
+
         private void OnDrawGizmos()
         {
             Matrix4x4 oldMat = Gizmos.matrix;
@@ -194,6 +252,11 @@ namespace FunGame.InteriorGI
             Gizmos.color = new Color(0.25f, 0.85f, 1.0f, 0.25f);
             Gizmos.DrawWireCube(Vector3.zero, size);
             Gizmos.matrix = oldMat;
+
+#if UNITY_EDITOR
+            if (showProbeGizmos && !showProbesOnlyWhenSelected)
+                DrawProbeGizmos();
+#endif
         }
 
         private void OnDrawGizmosSelected()
@@ -203,6 +266,58 @@ namespace FunGame.InteriorGI
             Gizmos.color = new Color(0.25f, 0.9f, 1.0f, 0.85f);
             Gizmos.DrawWireCube(Vector3.zero, size);
             Gizmos.matrix = oldMat;
+
+#if UNITY_EDITOR
+            if (showProbeGizmos && showProbesOnlyWhenSelected)
+                DrawProbeGizmos();
+#endif
         }
+
+#if UNITY_EDITOR
+        private void DrawProbeGizmos()
+        {
+            Vector3Int res = GridResolution;
+            if (res.x <= 0 || res.y <= 0 || res.z <= 0)
+                return;
+
+            bool hasColors = m_ProbeColors != null && m_ProbeColorRes == res;
+            Matrix4x4 normToWorld = VolumeNormalizedToWorld;
+            float r = Mathf.Max(0.02f, probeGizmoRadius);
+
+            for (int z = 0; z < res.z; z++)
+            {
+                float wz = (z + 0.5f) / res.z;
+                for (int y = 0; y < res.y; y++)
+                {
+                    float wy = (y + 0.5f) / res.y;
+                    for (int x = 0; x < res.x; x++)
+                    {
+                        float wx = (x + 0.5f) / res.x;
+                        Vector3 worldPos = normToWorld.MultiplyPoint3x4(new Vector3(wx, wy, wz));
+
+                        if (hasColors)
+                        {
+                            int idx = z * (res.x * res.y) + y * res.x + x;
+                            Color hdr = m_ProbeColors[idx] * probePreviewGain;
+                            // Soft Reinhard tone-compress in Linear, then convert to sRGB for accurate Gizmo display
+                            Color disp = new Color(
+                                hdr.r / (1f + Mathf.Max(0f, hdr.r)),
+                                hdr.g / (1f + Mathf.Max(0f, hdr.g)),
+                                hdr.b / (1f + Mathf.Max(0f, hdr.b)),
+                                1f
+                            ).gamma;
+                            Gizmos.color = disp;
+                            Gizmos.DrawSphere(worldPos, r);
+                        }
+                        else
+                        {
+                            Gizmos.color = new Color(0.25f, 0.85f, 1.0f, 0.45f);
+                            Gizmos.DrawWireSphere(worldPos, r * 0.65f);
+                        }
+                    }
+                }
+            }
+        }
+#endif
     }
 }

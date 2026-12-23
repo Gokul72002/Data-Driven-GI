@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: a0f0de1bce736c14bb071c5bccbafd66
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 2100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 426254
+  packageName: Atrio | 3D Stylized Sample Project
+  packageVersion: 1.0
+  assetPath: Assets/Atrio/Environment/WoodTrimKit/Materials/WoodTrimKit_ScaleZ.mat
+  uploadId: 1079298
