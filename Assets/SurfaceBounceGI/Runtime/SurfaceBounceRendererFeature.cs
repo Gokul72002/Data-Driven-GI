@@ -46,7 +46,6 @@ namespace FunGame.SurfaceBounceGI
 
         private SurfaceBouncePass m_Pass;
         private Material m_CompositeMat;
-        private int m_LastRtTickFrame = -1;
 
         public SurfaceBounceSettings Settings => m_Settings;
 
@@ -86,21 +85,6 @@ namespace FunGame.SurfaceBounceGI
             var volumes = SurfaceBounceVolume.ActiveVolumes;
             if (volumes.Count == 0)
                 return;
-
-            // Tick time-sliced real-time probe updates safely BEFORE Render Graph starts
-            int frame = Time.frameCount;
-            if (!Application.isPlaying || m_LastRtTickFrame != frame)
-            {
-                m_LastRtTickFrame = frame;
-                for (int i = 0; i < volumes.Count; i++)
-                {
-                    var v = volumes[i];
-                    if (v != null && v.isActiveAndEnabled && v.realtimeUpdate)
-                    {
-                        v.TickRealtimeUpdate();
-                    }
-                }
-            }
 
             AssignDefaultShader();
             if (m_CompositeMat == null && m_CompositeShader != null)

@@ -4322,12 +4322,12 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 53433064}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.43, y: 1.946, z: 5.89}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalPosition: {x: 0.43, y: 1.773, z: 5.89}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 0}
+  m_Father: {fileID: 472047493}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &54131284
 PrefabInstance:
@@ -25458,70 +25458,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 8567061888037647777, guid: e27330ee03134b74fad04feb9187f5f3, type: 3}
   m_PrefabInstance: {fileID: 321375183}
   m_PrefabAsset: {fileID: 0}
---- !u!1 &321960608
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 321960610}
-  - component: {fileID: 321960609}
-  m_Layer: 0
-  m_Name: Interior Spot Light
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &321960609
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 321960608}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 0bfece9b2fdbe574db8a03543acfecd5, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::FunGame.InteriorGI.InteriorGILight
-  lightType: 1
-  color: {r: 1, g: 1, b: 1, a: 1}
-  intensity: 30
-  range: 10
-  width: 0.25
-  height: 1.2
-  spotAngle: 101.7
-  spotSoftness: 0.64
-  barnDoorAngle: 75
-  barnDoorLength: 0.35
-  doubleSided: 0
-  indirectIntensity: 1
-  bounceIntensity: 1.4
-  castShadows: 1
-  shadowEdgeMode: 1
-  shadowResolution: 128
-  shadowBias: 0.012
-  shadowNormalBias: 0.035
-  shadowSoftness: 1
-  alwaysDynamic: 0
---- !u!4 &321960610
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 321960608}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0.7071068, y: 0, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: -2.459, y: 6.88, z: 11.467}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &322147304
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -27208,6 +27144,7 @@ Transform:
   m_Children:
   - {fileID: 1268875750}
   - {fileID: 1887112632}
+  - {fileID: 1747328767}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &349315552
@@ -38303,6 +38240,8 @@ Transform:
   - {fileID: 11045457}
   - {fileID: 157589395}
   - {fileID: 148115319}
+  - {fileID: 1239513483}
+  - {fileID: 53433068}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &472603439
@@ -100770,12 +100709,12 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1239513479}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 3.86, y: 0.683, z: 5.89}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalPosition: {x: 3.86, y: 0.51, z: 5.89}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 0}
+  m_Father: {fileID: 472047493}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1240933337
 PrefabInstance:
@@ -102842,7 +102781,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FunGame.InteriorGI.InteriorGILight
   lightType: 0
-  color: {r: 1, g: 0.94, b: 0.84, a: 1}
+  color: {r: 1, g: 1, b: 1, a: 1}
   intensity: 8
   range: 50
   width: 4.779693
@@ -139081,12 +139020,12 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1747328765}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 23.971062, y: -5.9162817, z: 26.20479}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalPosition: {x: 24.374752, y: -11.635181, z: 28.6908}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 0}
+  m_Father: {fileID: 348740502}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1748293117
 PrefabInstance:
@@ -144660,7 +144599,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &1818460369
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -144673,10 +144612,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f537eb6d1edc64f49857a0dc16c68c2c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FunGame.SurfaceBounceGI.SurfaceBounceVolume
-  size: {x: 18.45417, y: 10.717032, z: 15.353651}
+  size: {x: 3.8547497, y: 7.6770835, z: 5.7006063}
   probeSpacing: 4
   maxProbesPerAxis: 2
-  probeResolution: 32
+  probeResolution: 16
   captureLayers:
     serializedVersion: 2
     m_Bits: 4294967295
@@ -144689,6 +144628,7 @@ MonoBehaviour:
   edgeBlendDistance: 0.75
   normalOffset: 0.22
   realtimeUpdate: 1
+  continuousUpdate: 0
   probesUpdatedPerFrame: 4
   updateInEditMode: 1
   autoBakeOnPlayStart: 0
@@ -144706,13 +144646,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1818460368}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.06571746, y: 5.35, z: 5.152873}
+  m_LocalRotation: {x: 0, y: 0.7071068, z: 0, w: 0.7071068}
+  m_LocalPosition: {x: -2.408, y: 5.6932545, z: 11.778338}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 90, z: 0}
 --- !u!1001 &1818556763
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -150225,7 +150165,7 @@ Transform:
   m_GameObject: {fileID: 1887112631}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -2.3764067, y: 0.5212779, z: 4.857507}
+  m_LocalPosition: {x: 0.36302257, y: -1.9862654, z: 7.5795383}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -150243,7 +150183,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5520509ec990e964a93fbb53b72820c2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FunGame.InteriorGI.InteriorGIRoomVolume
-  size: {x: 30.323936, y: 18.040764, z: 27.352554}
+  size: {x: 18.53042, y: 8.602985, z: 16.939005}
   voxelSpacing: 2
   maxResolutionPerAxis: 24
   indirectBoost: 0.5
@@ -156552,70 +156492,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 2984674405648869195, guid: 35876ddeba494a84b852473f7773e317, type: 3}
   m_PrefabInstance: {fileID: 1973438242}
   m_PrefabAsset: {fileID: 0}
---- !u!1 &1974953966
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1974953968}
-  - component: {fileID: 1974953967}
-  m_Layer: 0
-  m_Name: Interior Spot Light (1)
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1974953967
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1974953966}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 0bfece9b2fdbe574db8a03543acfecd5, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::FunGame.InteriorGI.InteriorGILight
-  lightType: 1
-  color: {r: 0.6754716, g: 0.57604146, b: 0.35048053, a: 1}
-  intensity: 7.59
-  range: 10
-  width: 0.25
-  height: 1.2
-  spotAngle: 101.7
-  spotSoftness: 0.64
-  barnDoorAngle: 75
-  barnDoorLength: 0.35
-  doubleSided: 0
-  indirectIntensity: 1
-  bounceIntensity: 1.4
-  castShadows: 1
-  shadowEdgeMode: 1
-  shadowResolution: 128
-  shadowBias: 0.012
-  shadowNormalBias: 0.035
-  shadowSoftness: 1
-  alwaysDynamic: 0
---- !u!4 &1974953968
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1974953966}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0.7071068, y: 0, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: 1.96, y: 6.651, z: 12.248}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1975752008
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -171608,6 +171484,7 @@ Transform:
 SceneRoots:
   m_ObjectHideFlags: 0
   m_Roots:
+  - {fileID: 1289543057}
   - {fileID: 671724758}
   - {fileID: 708419471}
   - {fileID: 426174598}
@@ -171615,10 +171492,4 @@ SceneRoots:
   - {fileID: 119961394}
   - {fileID: 1830510789}
   - {fileID: 348740502}
-  - {fileID: 1239513483}
-  - {fileID: 53433068}
-  - {fileID: 1289543057}
-  - {fileID: 1747328767}
-  - {fileID: 321960610}
-  - {fileID: 1974953968}
   - {fileID: 1818460370}

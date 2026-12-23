@@ -52,12 +52,10 @@ Shader "Hidden/SurfaceBounceGI/Composite"
             float4 _SBVol3_Params;
             float4 _SBVol3_Extra;
 
-            static const float2 k_NearSpiral[10] =
+            static const float2 k_NearSpiral[6] =
             {
-                float2( 1.000,  0.000), float2( 0.809,  0.588), float2( 0.309,  0.951),
-                float2(-0.309,  0.951), float2(-0.809,  0.588), float2(-1.000,  0.000),
-                float2(-0.809, -0.588), float2(-0.309, -0.951), float2( 0.309, -0.951),
-                float2( 0.809, -0.588)
+                float2( 1.000,  0.000), float2( 0.500,  0.866), float2(-0.500,  0.866),
+                float2(-1.000,  0.000), float2(-0.500, -0.866), float2( 0.500, -0.866)
             };
 
             float3 BoostSaturation(float3 rgb, float sat)
@@ -124,15 +122,15 @@ Shader "Hidden/SurfaceBounceGI/Composite"
                 float3 bounceSum = 0.0;
                 float weightSum = 0.0;
 
-                // Deterministic 20-tap spiral (zero per-pixel stipple noise, no TAA required)
+                // Deterministic 12-tap spiral (40% faster, zero stipple noise, no TAA required)
                 [unroll]
-                for (int i = 0; i < 10; i++)
+                for (int i = 0; i < 6; i++)
                 {
                     float2 dir = k_NearSpiral[i];
                     [unroll]
                     for (int step = 1; step <= 2; step++)
                     {
-                        float fracR = (step == 1) ? 0.42 : 0.88;
+                        float fracR = (step == 1) ? 0.45 : 0.90;
                         float2 sUV = uv + dir * (uvRadius * fracR);
                         if (sUV.x <= 0.002 || sUV.x >= 0.998 || sUV.y <= 0.002 || sUV.y >= 0.998)
                             continue;
@@ -171,7 +169,7 @@ Shader "Hidden/SurfaceBounceGI/Composite"
                 if (weightSum <= 1e-4)
                     return 0;
 
-                float3 nearRGB = (bounceSum / 8.0);
+                float3 nearRGB = (bounceSum / 5.0);
                 nearRGB = BoostSaturation(nearRGB, max(_NearDetailExtra.x, 0.0));
                 return half3(nearRGB * (_NearDetailParams.z * distFade));
             }

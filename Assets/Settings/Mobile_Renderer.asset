@@ -14,10 +14,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FunGame.InteriorGI.InteriorGIRendererFeature
   m_Active: 1
   m_Settings:
-    aoIntensity: 0.46
-    aoWorldRadius: 0.1
-    aoFalloff: 0.94
-    edgeCreaseBoost: 3
+    aoIntensity: 0.39
+    aoWorldRadius: 2.5
+    aoFalloff: 0.89
+    edgeCreaseBoost: 2.75
     downsampleAO: 0
     blurDepthSensitivity: 9.81
     blurNormalPower: 14
@@ -49,8 +49,15 @@ MonoBehaviour:
   m_Name: SurfaceBounceRendererFeature
   m_EditorClassIdentifier: Assembly-CSharp::FunGame.SurfaceBounceGI.SurfaceBounceRendererFeature
   m_Active: 1
+  m_Settings:
+    globalBounceMultiplier: 0.29
+    enableNearCameraDetail: 1
+    nearDetailDistance: 2
+    nearDetailFadeWidth: 1.14
+    nearDetailIntensity: 0.4
+    nearDetailWorldRadius: 0.485
+    nearDetailSaturation: 0.295
   m_CompositeShader: {fileID: 4800000, guid: 0ca713ad9ca2f184ab798bacc2b9fa6e, type: 3}
-  globalBounceMultiplier: 1
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0

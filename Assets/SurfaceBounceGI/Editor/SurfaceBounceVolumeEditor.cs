@@ -24,9 +24,11 @@ namespace FunGame.SurfaceBounceGI.Editor
                 float kb = totalProbes * 8f * 4f / 1024f; // 4 x RGBA16F 3D textures
 
                 EditorGUILayout.LabelField("Bounce Probe Grid", $"{res.x} × {res.y} × {res.z} ({totalProbes} probes, ~{kb:F0} KB)");
-                string status = vol.HasBakedData
-                    ? $"Baked ({vol.LastBakeMs:F0} ms — 0 ms/frame when static)"
-                    : "Not baked yet — click Bake below";
+                string status = vol.IsUpdating
+                    ? "Updating probes (time-sliced)..."
+                    : (vol.HasBakedData
+                        ? $"Cached & Idle (0 ms/frame — auto-updates on move)"
+                        : "Waiting for initial capture...");
                 EditorGUILayout.LabelField("Status", status);
 
                 EditorGUILayout.Space(4);

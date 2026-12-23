@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace FunGame.SurfaceBounceGI
 {
@@ -72,12 +73,14 @@ namespace FunGame.SurfaceBounceGI
         [Tooltip("Offsets probe lookup slightly along surface normal to avoid dark self-wall sampling.")]
         [Range(0f, 0.6f)] public float normalOffset = 0.22f;
 
-        [Header("Real-Time Updating")]
-        [Tooltip("Continuously updates bounce probes over time (time-sliced) so moving lights and colors update in real time without frame spikes.")]
+        [Header("Real-Time Updating (Smart Event-Driven)")]
+        [Tooltip("Updates bounce probes automatically whenever a light, object, or this volume moves. Costs 0 ms when the scene is still!")]
         public bool realtimeUpdate = true;
-        [Tooltip("Number of probes captured per frame during real-time updates (lower = faster FPS, higher = faster response).")]
-        [Range(1, 16)] public int probesUpdatedPerFrame = 4;
-        [Tooltip("Also run real-time probe updates in Edit Mode (Scene View).")]
+        [Tooltip("If false (recommended), probes sleep at 0 ms until something moves. If true, probes re-capture endlessly every frame.")]
+        public bool continuousUpdate = false;
+        [Tooltip("Number of probes captured per update step while updating (1 = smoothest FPS, higher = faster convergence).")]
+        [Range(1, 8)] public int probesUpdatedPerFrame = 1;
+        [Tooltip("Also run smart real-time probe updates in Edit Mode (Scene View).")]
         public bool updateInEditMode = true;
 
         [Header("Baking")]
@@ -105,13 +108,21 @@ namespace FunGame.SurfaceBounceGI
         private Vector3Int m_CachedGizmoRes;
         private bool m_ReadbackPending;
 
-        // Real-time time-sliced capture state
+        // Real-time time-sliced capture state (sleeps at 0 ms when scene is unchanged!)
         private int m_RtCursorIndex = 0;
+        private int m_RemainingDirtyProbes = 0;
         private int m_LastRealtimeFrame = -1;
+        private int m_LastSceneHash = 0;
+        private bool m_HasSceneHash = false;
+        private double m_NextSceneCheckTime = 0.0;
         private GameObject m_RtCamGO;
         private Camera m_RtCam;
         private RenderTexture[] m_RtFaces;
         private int m_RtFaceRes;
+        private RenderTexture m_TmpL0, m_TmpL1X, m_TmpL1Y, m_TmpL1Z;
+        private Vector3Int m_TmpRes;
+
+        public bool IsUpdating => m_RemainingDirtyProbes > 0;
 
         public Bounds WorldBounds
         {
@@ -179,6 +190,20 @@ namespace FunGame.SurfaceBounceGI
             AssignComputeShader();
             if (!ActiveVolumes.Contains(this))
                 ActiveVolumes.Add(this);
+            // Queue one initial smooth fill so probes populate automatically if not yet baked
+            if (!HasBakedData)
+                MarkDirtyForUpdate();
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.update -= OnEditorUpdate;
+            UnityEditor.EditorApplication.update += OnEditorUpdate;
+#endif
+        }
+
+        public void MarkDirtyForUpdate()
+        {
+            Vector3Int res = ComputeGridResolution();
+            m_RemainingDirtyProbes = res.x * res.y * res.z;
+            m_RtCursorIndex = 0;
         }
 
         private void Start()
@@ -189,8 +214,120 @@ namespace FunGame.SurfaceBounceGI
             }
         }
 
+        private void Update()
+        {
+            if (!Application.isPlaying || !realtimeUpdate)
+                return;
+
+            CheckForSceneChanges();
+            if (continuousUpdate || m_RemainingDirtyProbes > 0)
+            {
+                TickRealtimeUpdate();
+            }
+        }
+
+#if UNITY_EDITOR
+        private double m_NextEditorTickTime;
+        private void OnEditorUpdate()
+        {
+            if (Application.isPlaying || !this || !isActiveAndEnabled || !realtimeUpdate || !updateInEditMode)
+                return;
+
+            double now = UnityEditor.EditorApplication.timeSinceStartup;
+            if (now < m_NextEditorTickTime)
+                return;
+
+            CheckForSceneChanges();
+
+            if (!continuousUpdate && m_RemainingDirtyProbes <= 0)
+            {
+                // Idle: sleep cleanly (0 camera renders!) and re-check scene changes at 4 Hz
+                m_NextEditorTickTime = now + 0.25;
+                return;
+            }
+
+            // Updating: step gently (~10 Hz) so Scene View navigation stays silky smooth
+            m_NextEditorTickTime = now + 0.1;
+            TickRealtimeUpdate();
+        }
+#endif
+
+        /// <summary>
+        /// Lightweight change hash: detects moved/changed volume, lights, or InteriorGILights
+        /// without rendering a single camera frame when nothing moved!
+        /// </summary>
+        private void CheckForSceneChanges()
+        {
+            double now = Time.realtimeSinceStartupAsDouble;
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+                now = UnityEditor.EditorApplication.timeSinceStartup;
+#endif
+            if (m_HasSceneHash && now < m_NextSceneCheckTime)
+                return;
+            m_NextSceneCheckTime = now + 0.2;
+
+            unchecked
+            {
+                int h = 17;
+                h = h * 31 + transform.position.GetHashCode();
+                h = h * 31 + transform.rotation.GetHashCode();
+                h = h * 31 + size.GetHashCode();
+                h = h * 31 + probeSpacing.GetHashCode();
+                h = h * 31 + maxProbesPerAxis;
+                h = h * 31 + (int)probeResolution;
+                h = h * 31 + bounceSaturation.GetHashCode();
+                h = h * 31 + (ignoreSky ? 1 : 0);
+
+                // Hash Unity Lights intersecting/near this volume
+                Bounds b = WorldBounds;
+                b.Expand(4f);
+                var unityLights = FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                for (int i = 0; i < unityLights.Length; i++)
+                {
+                    var l = unityLights[i];
+                    if (l == null || !l.isActiveAndEnabled) continue;
+                    if (l.type != LightType.Directional && !b.Contains(l.transform.position) && Vector3.Distance(b.ClosestPoint(l.transform.position), l.transform.position) > l.range)
+                        continue;
+                    h = h * 31 + l.transform.position.GetHashCode();
+                    h = h * 31 + l.transform.rotation.GetHashCode();
+                    h = h * 31 + l.color.GetHashCode();
+                    h = h * 31 + l.intensity.GetHashCode();
+                    h = h * 31 + l.range.GetHashCode();
+                }
+
+                // Hash InteriorGILights
+                var giLights = FunGame.InteriorGI.InteriorGIManager.Lights;
+                for (int i = 0; i < giLights.Count; i++)
+                {
+                    var gl = giLights[i];
+                    if (gl == null || !gl.isActiveAndEnabled) continue;
+                    if (!b.Intersects(gl.WorldBounds)) continue;
+                    h = h * 31 + gl.transform.position.GetHashCode();
+                    h = h * 31 + gl.transform.rotation.GetHashCode();
+                    h = h * 31 + gl.color.GetHashCode();
+                    h = h * 31 + gl.intensity.GetHashCode();
+                    h = h * 31 + gl.range.GetHashCode();
+                }
+
+                if (!m_HasSceneHash)
+                {
+                    m_LastSceneHash = h;
+                    m_HasSceneHash = true;
+                }
+                else if (h != m_LastSceneHash)
+                {
+                    m_LastSceneHash = h;
+                    MarkDirtyForUpdate();
+                }
+            }
+        }
+
         private void OnDisable()
         {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.update -= OnEditorUpdate;
+#endif
             ActiveVolumes.Remove(this);
             ReleaseRealtimeResources();
             ReleaseTextures();
@@ -211,6 +348,10 @@ namespace FunGame.SurfaceBounceGI
                 }
                 m_RtFaces = null;
             }
+            ReleaseRT(m_TmpL0); m_TmpL0 = null;
+            ReleaseRT(m_TmpL1X); m_TmpL1X = null;
+            ReleaseRT(m_TmpL1Y); m_TmpL1Y = null;
+            ReleaseRT(m_TmpL1Z); m_TmpL1Z = null;
             if (m_RtCamGO != null)
             {
                 DestroyImmediate(m_RtCamGO);
@@ -219,18 +360,36 @@ namespace FunGame.SurfaceBounceGI
             }
         }
 
+        private static void ConfigureFastProbeCamera(Camera cam)
+        {
+            cam.enabled = false;
+            cam.allowHDR = true;
+            cam.allowMSAA = false;
+            cam.useOcclusionCulling = false;
+            cam.fieldOfView = 90f;
+            cam.aspect = 1f;
+            cam.nearClipPlane = 0.12f;
+
+            var uac = cam.GetComponent<UniversalAdditionalCameraData>();
+            if (uac == null)
+                uac = cam.gameObject.AddComponent<UniversalAdditionalCameraData>();
+            uac.renderPostProcessing = false;
+            uac.antialiasing = AntialiasingMode.None;
+            uac.volumeLayerMask = 0;
+            uac.requiresColorOption = CameraOverrideOption.Off;
+            uac.requiresDepthOption = CameraOverrideOption.Off;
+            uac.stopNaN = false;
+            uac.dithering = false;
+            uac.renderShadows = true;
+        }
+
         private void EnsureRealtimeResources(int faceRes, float maxDim)
         {
             if (m_RtCamGO == null)
             {
                 m_RtCamGO = new GameObject("_SurfaceBounceRTCam") { hideFlags = HideFlags.HideAndDontSave };
                 m_RtCam = m_RtCamGO.AddComponent<Camera>();
-                m_RtCam.enabled = false;
-                m_RtCam.allowHDR = true;
-                m_RtCam.allowMSAA = false;
-                m_RtCam.fieldOfView = 90f;
-                m_RtCam.aspect = 1f;
-                m_RtCam.nearClipPlane = 0.12f;
+                ConfigureFastProbeCamera(m_RtCam);
             }
 
             m_RtCam.farClipPlane = Mathf.Max(12f, maxDim * 2.5f);
@@ -238,7 +397,7 @@ namespace FunGame.SurfaceBounceGI
             m_RtCam.clearFlags = ignoreSky ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox;
             m_RtCam.backgroundColor = Color.black;
 
-            if (m_RtFaces == null || m_RtFaceRes != faceRes || m_RtFaces[0] == null || !m_RtFaces[0].IsCreated())
+            if (m_RtFaces == null || m_RtFaces.Length != 6 || m_RtFaceRes != faceRes || m_RtFaces[0] == null || !m_RtFaces[0].IsCreated())
             {
                 if (m_RtFaces != null)
                 {
@@ -341,11 +500,15 @@ namespace FunGame.SurfaceBounceGI
                     m_IntegrateCompute.SetInts("_ProbeCoord", x, y, z);
                     m_IntegrateCompute.Dispatch(kIntegrate, 1, 1, 1);
 
+                    if (m_RemainingDirtyProbes > 0)
+                        m_RemainingDirtyProbes--;
+
                     // Once a full cycle completes, run smoothing pass & update debug gizmo colors
-                    if (m_RtCursorIndex == 0)
+                    if (m_RtCursorIndex == 0 || m_RemainingDirtyProbes == 0)
                     {
                         RunDiffusionPass(res);
-                        RequestProbeReadback();
+                        if (showProbeGizmos)
+                            RequestProbeReadback();
                     }
                 }
 
@@ -362,10 +525,16 @@ namespace FunGame.SurfaceBounceGI
             if (multiBounceDiffusion <= 0.01f || m_IntegrateCompute == null)
                 return;
 
-            RenderTexture tL0 = CreateVolumeRT("SB_TmpL0", res);
-            RenderTexture tL1X = CreateVolumeRT("SB_TmpL1X", res);
-            RenderTexture tL1Y = CreateVolumeRT("SB_TmpL1Y", res);
-            RenderTexture tL1Z = CreateVolumeRT("SB_TmpL1Z", res);
+            // Reuse cached temp 3D RTs (zero per-cycle GPU allocation/free churn!)
+            if (m_TmpL0 == null || !m_TmpL0.IsCreated() || m_TmpRes != res)
+            {
+                ReleaseRT(m_TmpL0); ReleaseRT(m_TmpL1X); ReleaseRT(m_TmpL1Y); ReleaseRT(m_TmpL1Z);
+                m_TmpRes = res;
+                m_TmpL0 = CreateVolumeRT("SB_TmpL0", res);
+                m_TmpL1X = CreateVolumeRT("SB_TmpL1X", res);
+                m_TmpL1Y = CreateVolumeRT("SB_TmpL1Y", res);
+                m_TmpL1Z = CreateVolumeRT("SB_TmpL1Z", res);
+            }
 
             int kDiffuse = 1;
             int gx = Mathf.CeilToInt(res.x / 4f);
@@ -378,23 +547,21 @@ namespace FunGame.SurfaceBounceGI
             m_IntegrateCompute.SetTexture(kDiffuse, "_InL1X", volumeL1X);
             m_IntegrateCompute.SetTexture(kDiffuse, "_InL1Y", volumeL1Y);
             m_IntegrateCompute.SetTexture(kDiffuse, "_InL1Z", volumeL1Z);
-            m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL0", tL0);
-            m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1X", tL1X);
-            m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1Y", tL1Y);
-            m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1Z", tL1Z);
+            m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL0", m_TmpL0);
+            m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1X", m_TmpL1X);
+            m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1Y", m_TmpL1Y);
+            m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1Z", m_TmpL1Z);
             m_IntegrateCompute.Dispatch(kDiffuse, gx, gy, gz);
 
-            m_IntegrateCompute.SetTexture(kDiffuse, "_InL0", tL0);
-            m_IntegrateCompute.SetTexture(kDiffuse, "_InL1X", tL1X);
-            m_IntegrateCompute.SetTexture(kDiffuse, "_InL1Y", tL1Y);
-            m_IntegrateCompute.SetTexture(kDiffuse, "_InL1Z", tL1Z);
+            m_IntegrateCompute.SetTexture(kDiffuse, "_InL0", m_TmpL0);
+            m_IntegrateCompute.SetTexture(kDiffuse, "_InL1X", m_TmpL1X);
+            m_IntegrateCompute.SetTexture(kDiffuse, "_InL1Y", m_TmpL1Y);
+            m_IntegrateCompute.SetTexture(kDiffuse, "_InL1Z", m_TmpL1Z);
             m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL0", volumeL0);
             m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1X", volumeL1X);
             m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1Y", volumeL1Y);
             m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1Z", volumeL1Z);
             m_IntegrateCompute.Dispatch(kDiffuse, gx, gy, gz);
-
-            ReleaseRT(tL0); ReleaseRT(tL1X); ReleaseRT(tL1Y); ReleaseRT(tL1Z);
         }
 
         private void OnValidate()
@@ -490,15 +657,10 @@ namespace FunGame.SurfaceBounceGI
             int faceRes = (int)probeResolution;
             float maxDim = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
 
-            // Create temporary probe capture camera
+            // Create temporary probe capture camera (URP post-processing stripped for speed & accuracy)
             GameObject camGO = new GameObject("_SurfaceBounceProbeCam") { hideFlags = HideFlags.HideAndDontSave };
             Camera probeCam = camGO.AddComponent<Camera>();
-            probeCam.enabled = false;
-            probeCam.allowHDR = true;
-            probeCam.allowMSAA = false;
-            probeCam.fieldOfView = 90f;
-            probeCam.aspect = 1f;
-            probeCam.nearClipPlane = 0.12f;
+            ConfigureFastProbeCamera(probeCam);
             probeCam.farClipPlane = Mathf.Max(12f, maxDim * 2.5f);
             probeCam.cullingMask = captureLayers;
             probeCam.clearFlags = ignoreSky ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox;
