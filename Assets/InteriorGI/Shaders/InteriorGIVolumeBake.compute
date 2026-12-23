@@ -1,0 +1,280 @@
+#pragma kernel ExtractVPLs
+#pragma kernel InjectDirectAndBounceSH
+#pragma kernel DiffuseBounce3D
+
+struct InteriorGILightData
+{
+    float4 positionAndRange;     // xyz = pos, w = range
+    float4 forwardAndType;       // xyz = forward, w = type (0 Area, 1 Spot, 2 Point)
+    float4 rightAndWidth;        // xyz = right, w = width
+    float4 upAndHeight;          // xyz = up, w = height
+    float4 colorAndIntensity;    // rgb = color, w = intensity
+    float4 giParams;             // x = indirectIntensity, y = bounceIntensity, z = cosOuter, w = spotSoftness
+    float4 shadowParams;         // x = castShadows (0/1), y = bias, z = normalBias, w = softness
+    float4 shadowAtlasInfo;      // xy = base tile uv scale, zw = unused / tile index
+    float4 tileScaleBias[6];     // per-face atlas UV scale/bias
+    float4x4 shadowMatrices[6];  // per-face world->clip matrices
+};
+
+struct BounceVPL
+{
+    float3 positionWS;
+    float range;
+    float3 normalWS;
+    float pad0;
+    float3 fluxRGB;
+    float pad1;
+};
+
+// Kernel 0: ExtractVPLs
+Texture2D<float4> _RSMFluxTex;
+SamplerState sampler_RSMFluxTex;
+Texture2D<float4> _RSMNormalTex;
+SamplerState sampler_RSMNormalTex;
+RWStructuredBuffer<BounceVPL> _VPLWriteBuffer;
+float4x4 _RSMInvViewProj;
+float4 _RSMLightOriginRange; // xyz = pos, w = range
+int _VPLWriteOffset;
+int _RSMGridDim;     // e.g. 8 (extracts 8x8 = 64 VPLs from 32x32)
+int _RSMTexSize;     // e.g. 32
+float _VPLRange;
+int _ClearVPL;
+
+[numthreads(8, 8, 1)]
+void ExtractVPLs(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= _RSMGridDim || (int)id.y >= _RSMGridDim)
+        return;
+
+    BounceVPL vpl;
+    if (_ClearVPL != 0)
+    {
+        vpl.positionWS = float3(0, 0, 0);
+        vpl.range = 0.0;
+        vpl.normalWS = float3(0, 1, 0);
+        vpl.pad0 = 0.0;
+        vpl.fluxRGB = float3(0, 0, 0);
+        vpl.pad1 = 0.0;
+        _VPLWriteBuffer[_VPLWriteOffset + id.y * _RSMGridDim + id.x] = vpl;
+        return;
+    }
+
+    float2 uv = (float2(id.xy) + 0.5) / float(_RSMGridDim);
+    float4 fluxDist = _RSMFluxTex.SampleLevel(sampler_RSMFluxTex, uv, 0);
+    float4 nrmValid = _RSMNormalTex.SampleLevel(sampler_RSMNormalTex, uv, 0);
+
+    if (nrmValid.w < 0.5 || dot(fluxDist.rgb, fluxDist.rgb) < 1e-5)
+    {
+        vpl.positionWS = float3(0, 0, 0);
+        vpl.range = 0.0;
+        vpl.normalWS = float3(0, 1, 0);
+        vpl.pad0 = 0.0;
+        vpl.fluxRGB = float3(0, 0, 0);
+        vpl.pad1 = 0.0;
+    }
+    else
+    {
+        float2 ndc = uv * 2.0 - 1.0;
+        // Reconstruct ray from light view-projection inverse
+        float4 farPt = mul(_RSMInvViewProj, float4(ndc, 0.5, 1.0));
+        farPt.xyz /= max(abs(farPt.w), 1e-5);
+        float3 rayDir = normalize(farPt.xyz - _RSMLightOriginRange.xyz);
+        float3 posWS = _RSMLightOriginRange.xyz + rayDir * (fluxDist.a * _RSMLightOriginRange.w);
+
+        float cellWeight = (1.0 / float(_RSMGridDim * _RSMGridDim)) * 10.0;
+        vpl.positionWS = posWS + nrmValid.xyz * 0.05;
+        vpl.range = _VPLRange;
+        vpl.normalWS = normalize(nrmValid.xyz);
+        vpl.pad0 = 0.0;
+        vpl.fluxRGB = fluxDist.rgb * cellWeight;
+        vpl.pad1 = 0.0;
+    }
+
+    _VPLWriteBuffer[_VPLWriteOffset + id.y * _RSMGridDim + id.x] = vpl;
+}
+
+// Kernel 1: InjectDirectAndBounceSH
+StructuredBuffer<InteriorGILightData> _VolumeLights;
+StructuredBuffer<BounceVPL> _VPLReadBuffer;
+Texture2D<float> _VolumeShadowAtlas;
+SamplerState sampler_VolumeShadowAtlas;
+
+RWTexture3D<float4> _OutL0;
+RWTexture3D<float4> _OutL1X;
+RWTexture3D<float4> _OutL1Y;
+RWTexture3D<float4> _OutL1Z;
+
+float4x4 _VolumeNormToWorld;
+float4 _GridResolution;   // xyz = int res, w = indirectBoost
+float4 _BaseRoomAmbient;  // rgb = base color, w = diffusion
+int _VolumeLightCount;
+int _VolumeVPLCount;
+
+int SelectCubeFace(float3 dir)
+{
+    float3 ad = abs(dir);
+    if (ad.x >= ad.y && ad.x >= ad.z)
+        return dir.x > 0.0 ? 0 : 1;
+    if (ad.y >= ad.x && ad.y >= ad.z)
+        return dir.y > 0.0 ? 2 : 3;
+    return dir.z > 0.0 ? 4 : 5;
+}
+
+float SampleCachedShadowVolume(InteriorGILightData l, float3 worldPos)
+{
+    if (l.shadowParams.x < 0.5)
+        return 1.0;
+
+    float3 lightPos = l.positionAndRange.xyz;
+    float range = max(l.positionAndRange.w, 0.01);
+    float3 fromLight = worldPos - lightPos;
+    float dist01 = length(fromLight) / range;
+    if (dist01 >= 1.0)
+        return 0.0;
+
+    int face = 0;
+    if (l.forwardAndType.w > 1.5) // Point
+        face = SelectCubeFace(fromLight);
+
+    float4 clipPos = mul(l.shadowMatrices[face], float4(worldPos, 1.0));
+    if (clipPos.w <= 1e-4)
+        return 1.0;
+
+    float2 uv = (clipPos.xy / clipPos.w) * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
+        return l.forwardAndType.w > 1.5 ? 1.0 : 0.0;
+
+    float4 sb = l.tileScaleBias[face];
+    float2 atlasUV = uv * sb.xy + sb.zw;
+    float occluderDist = _VolumeShadowAtlas.SampleLevel(sampler_VolumeShadowAtlas, atlasUV, 0);
+    float worldBias = l.shadowParams.y * 1.5;
+    return (dist01 - (worldBias / range) <= occluderDist) ? 1.0 : 0.0;
+}
+
+[numthreads(4, 4, 4)]
+void InjectDirectAndBounceSH(uint3 id : SV_DispatchThreadID)
+{
+    int3 res = int3(_GridResolution.xyz);
+    if ((int)id.x >= res.x || (int)id.y >= res.y || (int)id.z >= res.z)
+        return;
+
+    float3 uvw = (float3(id) + 0.5) / float3(res);
+    float3 worldPos = mul(_VolumeNormToWorld, float4(uvw, 1.0)).xyz;
+
+    float3 shL0 = _BaseRoomAmbient.rgb;
+    float3 shL1X = 0.0;
+    float3 shL1Y = 0.0;
+    float3 shL1Z = 0.0;
+
+    float boost = _GridResolution.w;
+
+    // A) Direct-to-Indirect room fill (shadow-checked so walls block light cleanly)
+    for (int li = 0; li < _VolumeLightCount; li++)
+    {
+        InteriorGILightData l = _VolumeLights[li];
+        if (l.giParams.x <= 1e-4)
+            continue;
+
+        float3 lightPos = l.positionAndRange.xyz;
+        float range = max(l.positionAndRange.w, 0.01);
+        float3 toLight = lightPos - worldPos;
+        float dist = length(toLight);
+        if (dist >= range)
+            continue;
+
+        float3 dir = toLight / max(dist, 0.001);
+        float dist01 = dist / range;
+        float rangeFade = saturate(1.0 - dist01 * dist01);
+        rangeFade *= rangeFade;
+
+        float vis = SampleCachedShadowVolume(l, worldPos);
+        // Keep shadowed regions dark unless real bounce or another light reaches them
+        float indirectVis = lerp(0.015, 1.0, vis);
+
+        float coneAtten = 1.0;
+        if (l.forwardAndType.w < 0.5) // AreaRect: single-sided unless doubleSided > 0.5
+        {
+            float3 fwd = normalize(l.forwardAndType.xyz);
+            float frontDot = dot(-dir, fwd);
+            if (l.shadowAtlasInfo.z < 0.5 && frontDot <= 0.0)
+                coneAtten = 0.0;
+            else
+                coneAtten = saturate(abs(frontDot) * 0.85 + 0.15);
+        }
+        else if (l.forwardAndType.w < 1.5) // Spot
+        {
+            float3 fwd = normalize(l.forwardAndType.xyz);
+            float cosA = dot(-dir, fwd);
+            coneAtten = lerp(0.22, 1.0, smoothstep(l.giParams.z * 0.7 - 0.25, 0.85, cosA));
+        }
+
+        float3 irr = l.colorAndIntensity.rgb * (l.colorAndIntensity.w * l.giParams.x * 0.14 * rangeFade * coneAtten * indirectVis * boost);
+        shL0 += irr;
+        shL1X += irr * dir.x;
+        shL1Y += irr * dir.y;
+        shL1Z += irr * dir.z;
+    }
+
+    // B) RSM Virtual Bounce Lights (true wall/floor color bleeding)
+    for (int vi = 0; vi < _VolumeVPLCount; vi++)
+    {
+        BounceVPL vpl = _VPLReadBuffer[vi];
+        if (vpl.range <= 0.01)
+            continue;
+
+        float3 toVPL = vpl.positionWS - worldPos;
+        float dist = length(toVPL);
+        if (dist >= vpl.range)
+            continue;
+
+        float3 dir = toVPL / max(dist, 0.05);
+        float dist01 = dist / vpl.range;
+        float rangeFade = saturate(1.0 - dist01 * dist01);
+        rangeFade *= rangeFade;
+
+        float cosEmit = saturate(dot(vpl.normalWS, -dir));
+        float atten = rangeFade / (0.45 + dist * dist * 0.45);
+        float3 bounce = vpl.fluxRGB * (cosEmit * atten * boost);
+
+        shL0 += bounce;
+        shL1X += bounce * dir.x;
+        shL1Y += bounce * dir.y;
+        shL1Z += bounce * dir.z;
+    }
+
+    _OutL0[id] = float4(shL0, 1.0);
+    _OutL1X[id] = float4(shL1X, 1.0);
+    _OutL1Y[id] = float4(shL1Y, 1.0);
+    _OutL1Z[id] = float4(shL1Z, 1.0);
+}
+
+// Kernel 2: 3D Neighbor Multi-Bounce Diffusion (smooths indirect light behind objects)
+Texture3D<float4> _InL0;
+Texture3D<float4> _InL1X;
+Texture3D<float4> _InL1Y;
+Texture3D<float4> _InL1Z;
+RWTexture3D<float4> _DiffOutL0;
+
+[numthreads(4, 4, 4)]
+void DiffuseBounce3D(uint3 id : SV_DispatchThreadID)
+{
+    int3 res = int3(_GridResolution.xyz);
+    if ((int)id.x >= res.x || (int)id.y >= res.y || (int)id.z >= res.z)
+        return;
+
+    int3 p = int3(id);
+    float4 center = _InL0.Load(int4(p, 0));
+
+    float3 sum = 0.0;
+    sum += _InL0.Load(int4(clamp(p + int3(1, 0, 0), int3(0, 0, 0), res - 1), 0)).rgb;
+    sum += _InL0.Load(int4(clamp(p + int3(-1, 0, 0), int3(0, 0, 0), res - 1), 0)).rgb;
+    sum += _InL0.Load(int4(clamp(p + int3(0, 1, 0), int3(0, 0, 0), res - 1), 0)).rgb;
+    sum += _InL0.Load(int4(clamp(p + int3(0, -1, 0), int3(0, 0, 0), res - 1), 0)).rgb;
+    sum += _InL0.Load(int4(clamp(p + int3(0, 0, 1), int3(0, 0, 0), res - 1), 0)).rgb;
+    sum += _InL0.Load(int4(clamp(p + int3(0, 0, -1), int3(0, 0, 0), res - 1), 0)).rgb;
+
+    float3 avg = sum / 6.0;
+    float diff = saturate(_BaseRoomAmbient.w);
+    float3 blended = center.rgb * 0.6 + avg * 0.4;
+    _DiffOutL0[id] = float4(lerp(center.rgb, blended, diff), 1.0);
+}

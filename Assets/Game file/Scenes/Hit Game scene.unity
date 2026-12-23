@@ -553,6 +553,7 @@ GameObject:
   - component: {fileID: 3745622626897992364}
   - component: {fileID: 5334037118982745138}
   - component: {fileID: 4539702728748347629}
+  - component: {fileID: 5334037118982745139}
   m_Layer: 0
   m_Name: Head
   m_TagString: Untagged
@@ -689,6 +690,25 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 832149485951505478}
   m_Mesh: {fileID: -5495902117074765545, guid: 62028f0622edb3e47a4651f523a2b5e7, type: 3}
+--- !u!114 &5334037118982745139
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 832149485951505478}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a2dd8610d4ea5924fb28852ea230b201, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FunGame.Character.RatFaceController
+  expression: 11
+  smoothBlendInPlayMode: 1
+  blendSpeed: 3
+  eyeLook: {x: 0, y: 0}
+  enableAutoBlink: 1
+  blinkInterval: 3.5
+  blinkDuration: 0.14
 --- !u!23 &6317578923529225048
 MeshRenderer:
   m_ObjectHideFlags: 0

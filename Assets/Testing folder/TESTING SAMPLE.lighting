@@ -8,8 +8,8 @@ LightingSettings:
   m_PrefabAsset: {fileID: 0}
   m_Name: TESTING SAMPLE
   serializedVersion: 10
-  m_EnableBakedLightmaps: 0
-  m_EnableRealtimeLightmaps: 1
+  m_EnableBakedLightmaps: 1
+  m_EnableRealtimeLightmaps: 0
   m_RealtimeEnvironmentLighting: 1
   m_BounceScale: 1
   m_AlbedoBoost: 1
@@ -45,9 +45,9 @@ LightingSettings:
   m_ForceUpdates: 0
   m_PVRCulling: 1
   m_PVRSampling: 1
-  m_PVRDirectSampleCount: 4
-  m_PVRSampleCount: 8
-  m_PVREnvironmentSampleCount: 4
+  m_PVRDirectSampleCount: 256
+  m_PVRSampleCount: 1024
+  m_PVREnvironmentSampleCount: 128
   m_PVREnvironmentReferencePointCount: 2048
   m_LightProbeSampleCountMultiplier: 4
   m_PVRBounces: 2

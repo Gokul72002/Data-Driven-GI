@@ -31,6 +31,7 @@ Material:
     - _BrowAsymmetry: 0
     - _BrowHeight: 0.1
     - _BrowTilt: 0
+    - _Cull: 0
     - _Expression: 2.93
     - _EyeScale: 1
     - _EyeTilt: 0

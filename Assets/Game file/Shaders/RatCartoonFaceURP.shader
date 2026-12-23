@@ -7,6 +7,7 @@ Shader "Custom/RatCartoonFaceURP"
         _Expression ("Expression", Float) = 1
 
         [Header(Face Placement on Head Mesh)]
+        [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull Mode", Float) = 0
         _FaceOffset ("Face Offset (XY)", Vector) = (0.0, 0.0, 0.0, 0.0)
         _FaceScale ("Face Scale", Range(0.5, 2.0)) = 1.0
         _FrontWrap ("Cheek Wrap Amount", Range(0.0, 1.0)) = 0.5
@@ -121,8 +122,11 @@ Shader "Custom/RatCartoonFaceURP"
             Name "ForwardLit"
             Tags { "LightMode" = "UniversalForward" }
 
-            Cull Back
+            Cull [_Cull]
             ZWrite On
+            ZTest LEqual
+            Blend One Zero
+            ColorMask RGBA
 
             HLSLPROGRAM
             #pragma target 3.0

@@ -1,5 +1,37 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
+--- !u!114 &-2048145412848840208
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e31ac5beab4e15e4fa09b8e5f12f0f6d, type: 3}
+  m_Name: InteriorGIRendererFeature
+  m_EditorClassIdentifier: Assembly-CSharp::FunGame.InteriorGI.InteriorGIRendererFeature
+  m_Active: 1
+  m_Settings:
+    aoIntensity: 0.46
+    aoWorldRadius: 0.1
+    aoFalloff: 0.94
+    edgeCreaseBoost: 3
+    downsampleAO: 0
+    blurDepthSensitivity: 9.81
+    blurNormalPower: 14
+    directAOStrength: 0.299
+    indirectAOStrength: 1
+    skyAmbientKeep: 0
+    specularBounceStrength: 0.75
+    shadowAtlasResolution: 4096
+    shadowEdgeMode: 0
+    maxDirtyLightUpdatesPerFrame: 4
+  m_ShadowAndRsmShader: {fileID: 4800000, guid: b916d55bdec8ccb429c3569fea3b3287, type: 3}
+  m_VolumeBakeCompute: {fileID: 7200000, guid: b48b00820b001e54cb51a21890aa1b75, type: 3}
+  m_EdgeAOShader: {fileID: 4800000, guid: 2bf7237d96141b94aa5285ba59fc07dd, type: 3}
+  m_CompositeShader: {fileID: 4800000, guid: 9c53a42be43240245b968ebb16d388e1, type: 3}
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -13,11 +45,9 @@ MonoBehaviour:
   m_Name: Mobile_Renderer
   m_EditorClassIdentifier: 
   debugShaders:
-    debugReplacementPS: {fileID: 4800000, guid: cf852408f2e174538bcd9b7fda1c5ae7,
-      type: 3}
+    debugReplacementPS: {fileID: 4800000, guid: cf852408f2e174538bcd9b7fda1c5ae7, type: 3}
     hdrDebugViewPS: {fileID: 4800000, guid: 573620ae32aec764abd4d728906d2587, type: 3}
-    probeVolumeSamplingDebugComputeShader: {fileID: 7200000, guid: 53626a513ea68ce47b59dc1299fe3959,
-      type: 3}
+    probeVolumeSamplingDebugComputeShader: {fileID: 7200000, guid: 53626a513ea68ce47b59dc1299fe3959, type: 3}
   probeVolumeResources:
     probeVolumeDebugShader: {fileID: 0}
     probeVolumeFragmentationDebugShader: {fileID: 0}
@@ -26,11 +56,16 @@ MonoBehaviour:
     probeSamplingDebugMesh: {fileID: 0}
     probeSamplingDebugTexture: {fileID: 0}
     probeVolumeBlendStatesCS: {fileID: 0}
-  m_RendererFeatures: []
-  m_RendererFeatureMap: 
+  m_RendererFeatures:
+  - {fileID: -2048145412848840208}
+  m_RendererFeatureMap: f091cc3a998693e3
   m_UseNativeRenderPass: 1
+  xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
-  m_AssetVersion: 2
+  m_AssetVersion: 3
+  m_PrepassLayerMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
   m_OpaqueLayerMask:
     serializedVersion: 2
     m_Bits: 4294967295
@@ -45,8 +80,10 @@ MonoBehaviour:
     failOperation: 0
     zFailOperation: 0
   m_ShadowTransparentReceive: 0
-  m_RenderingMode: 0
+  m_RenderingMode: 1
   m_DepthPrimingMode: 0
   m_CopyDepthMode: 0
-  m_AccurateGbufferNormals: 0
+  m_DepthAttachmentFormat: 0
+  m_DepthTextureFormat: 0
+  m_AccurateGbufferNormals: 1
   m_IntermediateTextureMode: 0
