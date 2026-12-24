@@ -172,10 +172,11 @@ Shader "Hidden/InteriorGI/ShadowAndRSM"
                 float distFromCenter = length(centerToPos);
                 float dist01 = saturate(distFromCenter / range);
 
-                // Smooth windowed inverse-square falloff (matches physically believable bounce energy)
-                float rangeFade = saturate(1.0 - pow(dist01, 4.0));
+                // Smooth windowed inverse-square falloff (d2*d2 replaces expensive pow!)
+                float d2 = dist01 * dist01;
+                float rangeFade = saturate(1.0 - d2 * d2);
                 rangeFade *= rangeFade;
-                float atten = rangeFade / max(dist * dist + 0.15, 0.15);
+                float atten = rangeFade * rcp(max(dist * dist + 0.15, 0.15));
 
                 if (_LightForwardAngle.w > -1.5)
                 {

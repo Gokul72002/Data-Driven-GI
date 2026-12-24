@@ -236,6 +236,7 @@ namespace FunGame.SurfaceBounceGI
                     var v = m_Visible[i];
                     float minDim = Mathf.Max(0.25f, Mathf.Min(v.size.x, Mathf.Min(v.size.y, v.size.z)));
                     float edgeNorm = Mathf.Clamp(v.edgeBlendDistance / minDim, 0.02f, 0.5f);
+                    Vector3Int gr = v.GridResolution;
                     m_SlotBuffer[i] = new VolSlotData
                     {
                         l0 = v.volumeL0,
@@ -244,7 +245,7 @@ namespace FunGame.SurfaceBounceGI
                         l1z = v.volumeL1Z,
                         worldToNorm = v.WorldToVolumeNormalized,
                         paramsVec = new Vector4(1f, edgeNorm, v.bounceIntensity * globalMult, v.directionalContrast),
-                        extraVec = new Vector4(v.normalOffset, 0f, 0f, 0f)
+                        extraVec = new Vector4(v.normalOffset, gr.x, gr.y, gr.z)
                     };
                 }
                 else
@@ -274,6 +275,8 @@ namespace FunGame.SurfaceBounceGI
                 nearDesc.sizeMode = TextureSizeMode.Explicit;
                 nearDesc.width = Mathf.Max(1, cameraData.cameraTargetDescriptor.width / 2);
                 nearDesc.height = Mathf.Max(1, cameraData.cameraTargetDescriptor.height / 2);
+                if (SystemInfo.IsFormatSupported(GraphicsFormat.B10G11R11_UFloatPack32, GraphicsFormatUsage.Render | GraphicsFormatUsage.Sample))
+                    nearDesc.format = GraphicsFormat.B10G11R11_UFloatPack32;
                 nearDesc.name = "_SurfaceBounce_NearColor";
                 nearColor = renderGraph.CreateTexture(nearDesc);
                 renderGraph.AddBlitPass(resourceData.activeColorTexture, nearColor, Vector2.one, Vector2.zero, passName: "SurfaceBounce_NearColorCopy");

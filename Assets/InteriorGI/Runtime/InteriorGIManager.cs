@@ -30,9 +30,17 @@ namespace FunGame.InteriorGI
         private static readonly List<InteriorGIRoomVolume> s_Volumes = new List<InteriorGIRoomVolume>(8);
         private static readonly List<InteriorGIOccluder> s_Occluders = new List<InteriorGIOccluder>(64);
 
+        public struct TrackedRendererData
+        {
+            public MeshRenderer renderer;
+            public MeshFilter meshFilter;
+            public Material[] sharedMaterials;
+        }
+
         private struct TrackedRenderer
         {
             public MeshRenderer renderer;
+            public MeshFilter meshFilter;
             public Bounds lastBounds;
             public bool wasEnabled;
         }
@@ -71,10 +79,12 @@ namespace FunGame.InteriorGI
             ClearAtlasOwnership();
         }
 
+        private static bool s_NeedRendererRescan = true;
+
 #if UNITY_EDITOR
         private static void OnHierarchyChanged()
         {
-            s_LastRendererScanFrame = -999;
+            s_NeedRendererRescan = true;
         }
 #endif
 
@@ -185,12 +195,14 @@ namespace FunGame.InteriorGI
                 s_TrackedRenderers.Add(new TrackedRenderer
                 {
                     renderer = mr,
+                    meshFilter = mr.GetComponent<MeshFilter>(),
                     lastBounds = mr.bounds,
                     wasEnabled = mr.enabled
                 });
             }
 
             s_LastRendererScanFrame = Time.frameCount;
+            s_NeedRendererRescan = false;
             if (forceDirtyAll)
                 MarkAllDirty();
         }
@@ -207,8 +219,8 @@ namespace FunGame.InteriorGI
                 return;
             s_LastProcessedFrame = frame;
 
-            // Rescan scene renderers periodically in Editor or when hierarchy changed
-            if (s_TrackedRenderers.Count == 0 || (!Application.isPlaying && Mathf.Abs(frame - s_LastRendererScanFrame) >= 30) || s_LastRendererScanFrame < 0)
+            // Rescan scene renderers only when empty or hierarchy actually changed (avoids FindObjectsByType spikes!)
+            if (s_TrackedRenderers.Count == 0 || s_NeedRendererRescan)
             {
                 RefreshSceneRenderers(forceDirtyAll: false);
             }
@@ -328,19 +340,25 @@ namespace FunGame.InteriorGI
             }
         }
 
-        public static void GatherRenderersInBounds(Bounds bounds, List<MeshRenderer> outRenderers)
+        public static void GatherRenderersInBounds(Bounds bounds, List<TrackedRendererData> outRenderers)
         {
             outRenderers.Clear();
             for (int i = 0; i < s_TrackedRenderers.Count; i++)
             {
-                MeshRenderer mr = s_TrackedRenderers[i].renderer;
+                TrackedRenderer tr = s_TrackedRenderers[i];
+                MeshRenderer mr = tr.renderer;
                 if (mr == null || !mr.enabled || !mr.gameObject.activeInHierarchy)
                     continue;
                 if (mr.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.Off)
                     continue;
-                if (mr.bounds.Intersects(bounds))
+                if (tr.lastBounds.Intersects(bounds))
                 {
-                    outRenderers.Add(mr);
+                    outRenderers.Add(new TrackedRendererData
+                    {
+                        renderer = mr,
+                        meshFilter = tr.meshFilter,
+                        sharedMaterials = mr.sharedMaterials
+                    });
                 }
             }
         }

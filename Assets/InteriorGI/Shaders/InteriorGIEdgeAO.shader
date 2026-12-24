@@ -14,17 +14,21 @@ Shader "Hidden/InteriorGI/EdgeAO"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareNormalsTexture.hlsl"
 
         float4x4 _InteriorGI_InvViewProj;
+        // Precomputed on CPU for fast linear-depth world-ray reconstruction (replaces 28 float4x4 multiplies/pixel!)
+        float4 _AO_Ray00;  // xyz = world-space ray at uv (0,0) per unit eyeDepth
+        float4 _AO_RayDX;  // xyz = delta ray per unit U
+        float4 _AO_RayDY;  // xyz = delta ray per unit V
         float4 _AOParams;      // x = intensity, y = worldRadius, z = falloff, w = edgeCreaseBoost
         float4 _AOBlurParams;  // x = depthSensitivity, y = normalPower, zw = texelSize
 
-        float3 ReconstructPosWS(float2 uv, float deviceDepth)
+        float3 ReconstructPosWSFast(float2 uv, float eyeDepth)
         {
-            return ComputeWorldSpacePosition(uv, deviceDepth, _InteriorGI_InvViewProj);
+            return _WorldSpaceCameraPos.xyz + (_AO_Ray00.xyz + _AO_RayDX.xyz * uv.x + _AO_RayDY.xyz * uv.y) * eyeDepth;
         }
 
         half4 PackAONormal(half ao, half3 n)
         {
-            return half4(ao, n * half3(0.5, 0.5, 0.5) + half3(0.5, 0.5, 0.5));
+            return half4(ao, n * half3(0.5h, 0.5h, 0.5h) + half3(0.5h, 0.5h, 0.5h));
         }
         ENDHLSL
 
@@ -46,6 +50,11 @@ Shader "Hidden/InteriorGI/EdgeAO"
                 float2( 0.000, -1.000), float2( 0.500, -0.866), float2( 0.866, -0.500)
             };
 
+            static const float2 k_EdgeOffsets[4] =
+            {
+                float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1)
+            };
+
             half4 FragEdgeAO(Varyings input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -54,56 +63,63 @@ Shader "Hidden/InteriorGI/EdgeAO"
                 float centerDepth = SampleSceneDepth(uv);
                 #if UNITY_REVERSED_Z
                 if (centerDepth <= 1e-5)
-                    return half4(1.0, 0.5, 0.5, 1.0);
+                    return half4(1.0h, 0.5h, 0.5h, 1.0h);
                 #else
                 if (centerDepth >= 0.99999)
-                    return half4(1.0, 0.5, 0.5, 1.0);
+                    return half4(1.0h, 0.5h, 0.5h, 1.0h);
                 #endif
 
-                float3 centerPosWS = ReconstructPosWS(uv, centerDepth);
-                float3 centerN = normalize(SampleSceneNormals(uv));
                 float linearEyeDepth = LinearEyeDepth(centerDepth, _ZBufferParams);
+                // Keep all relative vectors in camera-relative world space (subtracting camPos cancels out!)
+                float3 centerRay = _AO_Ray00.xyz + _AO_RayDX.xyz * uv.x + _AO_RayDY.xyz * uv.y;
+                float3 centerRelWS = centerRay * linearEyeDepth;
+                float3 centerN = normalize(SampleSceneNormals(uv));
 
                 float2 texel = _CameraDepthTexture_TexelSize.xy;
                 if (texel.x <= 0.0)
                     texel = _AOBlurParams.zw;
 
+                float worldRadius = max(_AOParams.y, 0.05);
+                float invRadius = rcp(worldRadius);
+                float edgeMaxDist = worldRadius * 1.5;
+                float edgeMaxDistSq = edgeMaxDist * edgeMaxDist;
+                float falloffExp = _AOParams.z;
+                float2 edgeStep = texel * 1.5;
+
                 // 1) Dynamic Geometric Edge / Crease Detection (wall-floor, wall-wall, frame-wall)
                 float creaseAccum = 0.0;
-                float2 edgeOffsets[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
                 [unroll]
                 for (int e = 0; e < 4; e++)
                 {
-                    float2 nUV = saturate(uv + edgeOffsets[e] * texel * 1.5);
-                    float nDepth = SampleSceneDepth(nUV);
-                    float3 nPosWS = ReconstructPosWS(nUV, nDepth);
-                    float3 nNormal = normalize(SampleSceneNormals(nUV));
+                    float2 nUV = saturate(uv + k_EdgeOffsets[e] * edgeStep);
+                    float nEye = LinearEyeDepth(SampleSceneDepth(nUV), _ZBufferParams);
+                    float3 nRelWS = (_AO_Ray00.xyz + _AO_RayDX.xyz * nUV.x + _AO_RayDY.xyz * nUV.y) * nEye;
+                    float3 delta = nRelWS - centerRelWS;
+                    float distSq = dot(delta, delta);
 
-                    float3 delta = nPosWS - centerPosWS;
-                    float dist = length(delta);
-                    if (dist < _AOParams.y * 1.5 && dist > 1e-4)
+                    if (distSq < edgeMaxDistSq && distSq > 1e-8)
                     {
-                        float concavity = dot(delta / dist, centerN);
+                        float invDist = rsqrt(distSq);
+                        float dist = distSq * invDist;
+                        float3 nNormal = normalize(SampleSceneNormals(nUV));
+                        float concavity = dot(delta * invDist, centerN);
                         float normalDiff = 1.0 - saturate(dot(centerN, nNormal));
-                        // Only darken concave corners/creases, never flat planes or convex edges
                         float concaveCrease = smoothstep(0.08, 0.65, concavity) * smoothstep(0.04, 0.45, normalDiff);
-                        float closeness = 1.0 - saturate(dist / max(_AOParams.y, 0.05));
+                        float closeness = 1.0 - saturate(dist * invRadius);
                         creaseAccum += concaveCrease * closeness;
                     }
                 }
                 float creaseAO = saturate(creaseAccum * 0.45 * _AOParams.w);
 
                 // 2) Multi-Direction Hemisphere AO (deterministic interleaved rotation -> zero temporal flicker)
-                float2 pixelCoord = uv * _ScreenParams.xy;
-                float angleNoise = InterleavedGradientNoise(pixelCoord, 0) * 6.2831853;
+                float angleNoise = InterleavedGradientNoise(uv * _ScreenParams.xy, 0) * 6.2831853;
                 float sa, ca;
                 sincos(angleNoise, sa, ca);
                 float2x2 rotMat = float2x2(ca, -sa, sa, ca);
 
-                // Project world radius to screen UV radius
-                float worldRadius = _AOParams.y;
                 float projScale = max(abs(UNITY_MATRIX_P[1][1]), 0.5);
                 float uvRadius = clamp((worldRadius * projScale) / max(linearEyeDepth * 2.0, 0.1), 0.004, 0.12);
+                float bias = 0.015 + 0.002 * linearEyeDepth;
 
                 float occSum = 0.0;
                 const float rcpSamples = 1.0 / 24.0;
@@ -111,12 +127,14 @@ Shader "Hidden/InteriorGI/EdgeAO"
                 for (int i = 0; i < 12; i++)
                 {
                     float2 dir = mul(rotMat, k_SpiralDirs[i]);
+                    float2 step1 = dir * (uvRadius * 0.375);
+                    float2 step2 = dir * (uvRadius * 0.875);
+
                     [unroll]
-                    for (int s = 1; s <= 2; s++)
+                    for (int s = 0; s < 2; s++)
                     {
-                        float fracStep = (float(s) - 0.25) * 0.5;
-                        float2 sampleUV = uv + dir * (uvRadius * fracStep);
-                        if (sampleUV.x <= 0.001 || sampleUV.x >= 0.999 || sampleUV.y <= 0.001 || sampleUV.y >= 0.999)
+                        float2 sampleUV = uv + (s == 0 ? step1 : step2);
+                        if (any(sampleUV <= 0.001) || any(sampleUV >= 0.999))
                             continue;
 
                         float sDepth = SampleSceneDepth(sampleUV);
@@ -126,16 +144,22 @@ Shader "Hidden/InteriorGI/EdgeAO"
                         if (sDepth >= 0.99999) continue;
                         #endif
 
-                        float3 sPosWS = ReconstructPosWS(sampleUV, sDepth);
-                        float3 v = sPosWS - centerPosWS;
+                        float sEye = LinearEyeDepth(sDepth, _ZBufferParams);
+                        float3 sRelWS = (_AO_Ray00.xyz + _AO_RayDX.xyz * sampleUV.x + _AO_RayDY.xyz * sampleUV.y) * sEye;
+                        float3 v = sRelWS - centerRelWS;
                         float vLenSq = dot(v, v);
-                        float vLen = sqrt(max(vLenSq, 1e-6));
+                        float invLen = rsqrt(max(vLenSq, 1e-6));
+                        float vLen = vLenSq * invLen;
 
-                        float bias = 0.015 + 0.002 * linearEyeDepth;
-                        float cosAngle = (dot(v, centerN) - bias) / vLen;
-                        float distFalloff = 1.0 - saturate(vLen / max(worldRadius, 0.01));
-                        float falloffWeight = pow(distFalloff, _AOParams.z);
+                        float cosAngle = (dot(v, centerN) - bias) * invLen;
+                        if (cosAngle <= 0.0)
+                            continue;
 
+                        float distFalloff = 1.0 - saturate(vLen * invRadius);
+                        if (distFalloff <= 1e-4)
+                            continue;
+
+                        float falloffWeight = exp2(log2(distFalloff) * falloffExp);
                         occSum += saturate(cosAngle) * falloffWeight;
                     }
                 }
@@ -162,14 +186,27 @@ Shader "Hidden/InteriorGI/EdgeAO"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float2 uv = input.texcoord;
-                float2 stepUV = float2(_AOBlurParams.z, 0.0);
-
+                float centerDepth = SampleSceneDepth(uv);
                 half4 centerSample = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, uv);
-                half centerAO = centerSample.r;
-                half3 centerN = normalize(centerSample.gba * 2.0 - 1.0);
-                float centerEye = LinearEyeDepth(SampleSceneDepth(uv), _ZBufferParams);
 
-                static const float k_Gauss[5] = { 0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216 };
+                // Skip blurring sky pixels
+                #if UNITY_REVERSED_Z
+                if (centerDepth <= 1e-5)
+                    return centerSample;
+                #else
+                if (centerDepth >= 0.99999)
+                    return centerSample;
+                #endif
+
+                float2 stepUV = float2(_AOBlurParams.z * 1.25, 0.0);
+                half centerAO = centerSample.r;
+                half3 centerN = normalize(centerSample.gba * 2.0h - 1.0h);
+                float centerEye = LinearEyeDepth(centerDepth, _ZBufferParams);
+                float invEyeScale = rcp(max(centerEye * 0.05, 0.02));
+                half depthSens = half(_AOBlurParams.x);
+                half normPower = half(_AOBlurParams.y);
+
+                static const half k_Gauss[5] = { 0.227027h, 0.1945946h, 0.1216216h, 0.054054h, 0.016216h };
 
                 half totalAO = centerAO * k_Gauss[0];
                 half totalW = k_Gauss[0];
@@ -178,21 +215,22 @@ Shader "Hidden/InteriorGI/EdgeAO"
                 for (int i = -4; i <= 4; i++)
                 {
                     if (i == 0) continue;
-                    float2 sUV = saturate(uv + stepUV * float(i) * 1.25);
+                    float2 sUV = saturate(uv + stepUV * float(i));
                     half4 sData = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, sUV);
-                    half3 sN = normalize(sData.gba * 2.0 - 1.0);
+                    half3 sN = normalize(sData.gba * 2.0h - 1.0h);
                     float sEye = LinearEyeDepth(SampleSceneDepth(sUV), _ZBufferParams);
 
-                    float depthDiff = abs(sEye - centerEye) / max(centerEye * 0.05, 0.02);
-                    float wDepth = exp(-depthDiff * _AOBlurParams.x);
-                    float wNorm = pow(saturate(dot(centerN, sN)), _AOBlurParams.y);
-                    float w = k_Gauss[abs(i)] * wDepth * wNorm;
+                    half depthDiff = half(abs(sEye - centerEye) * invEyeScale);
+                    half wDepth = exp(-depthDiff * depthSens);
+                    half ndot = max(saturate(dot(centerN, sN)), half(1e-4h));
+                    half wNorm = pow(ndot, normPower);
+                    half w = k_Gauss[abs(i)] * wDepth * wNorm;
 
                     totalAO += sData.r * w;
                     totalW += w;
                 }
 
-                return half4(totalAO / max(totalW, 1e-4), centerSample.gba);
+                return half4(totalAO / max(totalW, half(1e-4h)), centerSample.gba);
             }
             ENDHLSL
         }
@@ -210,14 +248,26 @@ Shader "Hidden/InteriorGI/EdgeAO"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float2 uv = input.texcoord;
-                float2 stepUV = float2(0.0, _AOBlurParams.w);
+                float centerDepth = SampleSceneDepth(uv);
 
+                #if UNITY_REVERSED_Z
+                if (centerDepth <= 1e-5)
+                    return half4(1.0h, 1.0h, 1.0h, 1.0h);
+                #else
+                if (centerDepth >= 0.99999)
+                    return half4(1.0h, 1.0h, 1.0h, 1.0h);
+                #endif
+
+                float2 stepUV = float2(0.0, _AOBlurParams.w * 1.25);
                 half4 centerSample = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, uv);
                 half centerAO = centerSample.r;
-                half3 centerN = normalize(centerSample.gba * 2.0 - 1.0);
-                float centerEye = LinearEyeDepth(SampleSceneDepth(uv), _ZBufferParams);
+                half3 centerN = normalize(centerSample.gba * 2.0h - 1.0h);
+                float centerEye = LinearEyeDepth(centerDepth, _ZBufferParams);
+                float invEyeScale = rcp(max(centerEye * 0.05, 0.02));
+                half depthSens = half(_AOBlurParams.x);
+                half normPower = half(_AOBlurParams.y);
 
-                static const float k_Gauss[5] = { 0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216 };
+                static const half k_Gauss[5] = { 0.227027h, 0.1945946h, 0.1216216h, 0.054054h, 0.016216h };
 
                 half totalAO = centerAO * k_Gauss[0];
                 half totalW = k_Gauss[0];
@@ -226,22 +276,23 @@ Shader "Hidden/InteriorGI/EdgeAO"
                 for (int i = -4; i <= 4; i++)
                 {
                     if (i == 0) continue;
-                    float2 sUV = saturate(uv + stepUV * float(i) * 1.25);
+                    float2 sUV = saturate(uv + stepUV * float(i));
                     half4 sData = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, sUV);
-                    half3 sN = normalize(sData.gba * 2.0 - 1.0);
+                    half3 sN = normalize(sData.gba * 2.0h - 1.0h);
                     float sEye = LinearEyeDepth(SampleSceneDepth(sUV), _ZBufferParams);
 
-                    float depthDiff = abs(sEye - centerEye) / max(centerEye * 0.05, 0.02);
-                    float wDepth = exp(-depthDiff * _AOBlurParams.x);
-                    float wNorm = pow(saturate(dot(centerN, sN)), _AOBlurParams.y);
-                    float w = k_Gauss[abs(i)] * wDepth * wNorm;
+                    half depthDiff = half(abs(sEye - centerEye) * invEyeScale);
+                    half wDepth = exp(-depthDiff * depthSens);
+                    half ndot = max(saturate(dot(centerN, sN)), half(1e-4h));
+                    half wNorm = pow(ndot, normPower);
+                    half w = k_Gauss[abs(i)] * wDepth * wNorm;
 
                     totalAO += sData.r * w;
                     totalW += w;
                 }
 
-                half finalAO = saturate(totalAO / max(totalW, 1e-4));
-                return half4(finalAO, finalAO, finalAO, 1.0);
+                half finalAO = saturate(totalAO / max(totalW, half(1e-4h)));
+                return half4(finalAO, finalAO, finalAO, 1.0h);
             }
             ENDHLSL
         }

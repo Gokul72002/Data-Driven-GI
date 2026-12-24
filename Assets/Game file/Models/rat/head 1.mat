@@ -26,7 +26,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _Blink: 0.047
-    - _BlushStrength: 0.379
+    - _BlushStrength: 0.232
     - _BrowArch: 0.4
     - _BrowAsymmetry: 0
     - _BrowHeight: 0.1
@@ -35,7 +35,7 @@ Material:
     - _Expression: 2.93
     - _EyeScale: 1
     - _EyeTilt: 0
-    - _FaceScale: 0.996
+    - _FaceScale: 0.936
     - _FrontWrap: 0
     - _MouthOpen: 0.75
     - _MouthSkew: 0

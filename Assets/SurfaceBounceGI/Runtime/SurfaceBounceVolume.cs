@@ -44,6 +44,39 @@ namespace FunGame.SurfaceBounceGI
             "_FacePX", "_FaceNX", "_FacePY", "_FaceNY", "_FacePZ", "_FaceNZ"
         };
 
+        // Shared cached Unity Light list (eliminates FindObjectsByType GC/CPU scans every 0.2s!)
+        private static Light[] s_CachedLights = Array.Empty<Light>();
+        private static double s_LastLightScanTime = -10.0;
+        private static bool s_LightHooksRegistered = false;
+
+        private static void EnsureLightHooks()
+        {
+            if (s_LightHooksRegistered)
+                return;
+            s_LightHooksRegistered = true;
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, __) => InvalidateLightCache();
+            UnityEngine.SceneManagement.SceneManager.sceneUnloaded += _ => InvalidateLightCache();
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.hierarchyChanged += InvalidateLightCache;
+#endif
+        }
+
+        public static void InvalidateLightCache()
+        {
+            s_LastLightScanTime = -10.0;
+        }
+
+        private static Light[] GetCachedLights(double now)
+        {
+            EnsureLightHooks();
+            if (s_LastLightScanTime < 0.0 || (now - s_LastLightScanTime) > 3.0)
+            {
+                s_CachedLights = FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                s_LastLightScanTime = now;
+            }
+            return s_CachedLights;
+        }
+
         [Header("Volume Bounds")]
         public Vector3 size = new Vector3(6f, 4f, 8f);
 
@@ -279,10 +312,10 @@ namespace FunGame.SurfaceBounceGI
                 h = h * 31 + bounceSaturation.GetHashCode();
                 h = h * 31 + (ignoreSky ? 1 : 0);
 
-                // Hash Unity Lights intersecting/near this volume
+                // Hash cached Unity Lights intersecting/near this volume (zero FindObjectsByType spam!)
                 Bounds b = WorldBounds;
                 b.Expand(4f);
-                var unityLights = FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                Light[] unityLights = GetCachedLights(now);
                 for (int i = 0; i < unityLights.Length; i++)
                 {
                     var l = unityLights[i];
@@ -504,7 +537,8 @@ namespace FunGame.SurfaceBounceGI
                         m_RemainingDirtyProbes--;
 
                     // Once a full cycle completes, run smoothing pass & update debug gizmo colors
-                    if (m_RtCursorIndex == 0 || m_RemainingDirtyProbes == 0)
+                    bool cycleDone = continuousUpdate ? (m_RtCursorIndex == 0) : (m_RemainingDirtyProbes == 0 || m_RtCursorIndex == 0);
+                    if (cycleDone)
                     {
                         RunDiffusionPass(res);
                         if (showProbeGizmos)
@@ -722,45 +756,8 @@ namespace FunGame.SurfaceBounceGI
                     }
                 }
 
-                // 2-pass multi-bounce L0+L1 diffusion for silky-smooth surface transitions
-                if (multiBounceDiffusion > 0.01f)
-                {
-                    RenderTexture tL0 = CreateVolumeRT("SB_TmpL0", res);
-                    RenderTexture tL1X = CreateVolumeRT("SB_TmpL1X", res);
-                    RenderTexture tL1Y = CreateVolumeRT("SB_TmpL1Y", res);
-                    RenderTexture tL1Z = CreateVolumeRT("SB_TmpL1Z", res);
-
-                    int kDiffuse = 1;
-                    int gx = Mathf.CeilToInt(res.x / 4f);
-                    int gy = Mathf.CeilToInt(res.y / 4f);
-                    int gz = Mathf.CeilToInt(res.z / 4f);
-                    m_IntegrateCompute.SetInts("_GridResolution", res.x, res.y, res.z);
-                    m_IntegrateCompute.SetFloat("_DiffuseStrength", multiBounceDiffusion);
-
-                    // Pass 1: volume -> temp
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_InL0", volumeL0);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_InL1X", volumeL1X);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_InL1Y", volumeL1Y);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_InL1Z", volumeL1Z);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL0", tL0);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1X", tL1X);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1Y", tL1Y);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1Z", tL1Z);
-                    m_IntegrateCompute.Dispatch(kDiffuse, gx, gy, gz);
-
-                    // Pass 2: temp -> volume
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_InL0", tL0);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_InL1X", tL1X);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_InL1Y", tL1Y);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_InL1Z", tL1Z);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL0", volumeL0);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1X", volumeL1X);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1Y", volumeL1Y);
-                    m_IntegrateCompute.SetTexture(kDiffuse, "_DiffOutL1Z", volumeL1Z);
-                    m_IntegrateCompute.Dispatch(kDiffuse, gx, gy, gz);
-
-                    ReleaseRT(tL0); ReleaseRT(tL1X); ReleaseRT(tL1Y); ReleaseRT(tL1Z);
-                }
+                // 2-pass multi-bounce L0+L1 diffusion (reuses cached temp 3D RTs)
+                RunDiffusionPass(res);
 
                 HasBakedData = true;
             }
@@ -779,7 +776,7 @@ namespace FunGame.SurfaceBounceGI
 
         public void RequestProbeReadback()
         {
-            if (m_ReadbackPending || volumeL0 == null || !volumeL0.IsCreated())
+            if (!showProbeGizmos || m_ReadbackPending || volumeL0 == null || !volumeL0.IsCreated())
                 return;
 
             Vector3Int res = GridResolution;

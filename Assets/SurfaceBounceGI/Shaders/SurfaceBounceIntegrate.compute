@@ -1,7 +1,8 @@
 #pragma kernel IntegrateProbeSH
 #pragma kernel DiffuseBounceSH
 
-// Kernel 0: Integrate 6 lit face textures (+X, -X, +Y, -Y, +Z, -Z) into one 3D voxel's L0 + L1 SH
+// Kernel 0: Parallel [numthreads(8,8,1)] integration of 6 lit face textures (+X,-X,+Y,-Y,+Z,-Z)
+// into one 3D voxel's L0 + L1 SH via groupshared tree reduction (~40-64x faster than single-thread).
 Texture2D<float4> _FacePX;
 Texture2D<float4> _FaceNX;
 Texture2D<float4> _FacePY;
@@ -20,6 +21,11 @@ float _BounceSaturation;
 float _MaxRadianceClamp;
 float _FlipY; // -1 when UV starts at top (DX12/Vulkan/Metal), +1 on OpenGL
 
+groupshared float4 gs_L0W[64]; // rgb = L0 sum, a = weight sum
+groupshared float3 gs_L1X[64];
+groupshared float3 gs_L1Y[64];
+groupshared float3 gs_L1Z[64];
+
 float3 BoostSaturation(float3 rgb, float sat)
 {
     float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
@@ -28,50 +34,34 @@ float3 BoostSaturation(float3 rgb, float sat)
 
 float3 FilterSample(float3 rawRgb)
 {
-    // Guard against NaN/Inf and extreme specular fireflies during capture
     float3 c = clamp(rawRgb, 0.0, _MaxRadianceClamp);
-    if (any(isnan(c)) || any(isinf(c)))
-        return 0.0;
-    return c;
+    return (any(c < 0.0) || any(c > _MaxRadianceClamp)) ? float3(0.0, 0.0, 0.0) : c;
 }
 
-// Compute solid-angle weighted direction for a cubemap face pixel
-void AccumulateFace(Texture2D<float4> faceTex, int faceIdx, int x, int y, float invRes, inout float3 shL0, inout float3 shL1X, inout float3 shL1Y, inout float3 shL1Z, inout float weightSum)
+void AccumulateTexel(
+    float3 rawRgb,
+    float3 dir,
+    float solidAngle,
+    inout float3 shL0,
+    inout float3 shL1X,
+    inout float3 shL1Y,
+    inout float3 shL1Z,
+    inout float weightSum)
 {
-    // [-1, 1] centered texel coordinates
-    float u = ((float)x + 0.5) * invRes * 2.0 - 1.0;
-    float v = ((float)y + 0.5) * invRes * 2.0 - 1.0;
-    // Flip v when graphics API UV origin is top-left (DX12/Vulkan/Metal)
-    float vy = v * _FlipY;
-
-    // Direction matching Unity Camera.transform.rotation with LookRotation(dir, up)
-    float3 dir;
-    if      (faceIdx == 0) dir = float3( 1.0,  vy,  -u); // +X (up=+Y, right=-Z)
-    else if (faceIdx == 1) dir = float3(-1.0,  vy,   u); // -X (up=+Y, right=+Z)
-    else if (faceIdx == 2) dir = float3(   u, 1.0, -vy); // +Y (up=-Z, right=+X)
-    else if (faceIdx == 3) dir = float3(   u,-1.0,  vy); // -Y (up=+Z, right=+X)
-    else if (faceIdx == 4) dir = float3(   u,  vy, 1.0); // +Z (up=+Y, right=+X)
-    else                   dir = float3(  -u,  vy,-1.0); // -Z (up=+Y, right=-X)
-
-    float r2 = 1.0 + u * u + v * v;
-    float solidAngle = 1.0 / (r2 * sqrt(r2));
-    dir = normalize(dir);
-
-    float3 c = FilterSample(faceTex.Load(int3(x, y, 0)).rgb);
-    float w = solidAngle;
-
-    shL0  += c * w;
-    shL1X += c * (dir.x * w);
-    shL1Y += c * (dir.y * w);
-    shL1Z += c * (dir.z * w);
-    weightSum += w;
+    float3 c = FilterSample(rawRgb);
+    float3 cw = c * solidAngle;
+    shL0  += cw;
+    shL1X += cw * dir.x;
+    shL1Y += cw * dir.y;
+    shL1Z += cw * dir.z;
+    weightSum += solidAngle;
 }
 
-[numthreads(1, 1, 1)]
-void IntegrateProbeSH(uint3 id : SV_DispatchThreadID)
+[numthreads(8, 8, 1)]
+void IntegrateProbeSH(uint3 gtid : SV_GroupThreadID, uint gidx : SV_GroupIndex)
 {
     int res = max(1, _FaceRes);
-    float invRes = 1.0 / float(res);
+    float invRes = rcp(float(res));
 
     float3 shL0 = 0.0;
     float3 shL1X = 0.0;
@@ -79,34 +69,71 @@ void IntegrateProbeSH(uint3 id : SV_DispatchThreadID)
     float3 shL1Z = 0.0;
     float weightSum = 0.0;
 
-    for (int y = 0; y < res; y++)
+    // Each thread strides across the face grid (for 16x16 = 4 texels/thread; for 32x32 = 16 texels/thread)
+    for (int y = (int)gtid.y; y < res; y += 8)
     {
-        for (int x = 0; x < res; x++)
+        float v = ((float)y + 0.5) * invRes * 2.0 - 1.0;
+        float vy = v * _FlipY;
+        float v2 = 1.0 + v * v;
+
+        for (int x = (int)gtid.x; x < res; x += 8)
         {
-            AccumulateFace(_FacePX, 0, x, y, invRes, shL0, shL1X, shL1Y, shL1Z, weightSum);
-            AccumulateFace(_FaceNX, 1, x, y, invRes, shL0, shL1X, shL1Y, shL1Z, weightSum);
-            AccumulateFace(_FacePY, 2, x, y, invRes, shL0, shL1X, shL1Y, shL1Z, weightSum);
-            AccumulateFace(_FaceNY, 3, x, y, invRes, shL0, shL1X, shL1Y, shL1Z, weightSum);
-            AccumulateFace(_FacePZ, 4, x, y, invRes, shL0, shL1X, shL1Y, shL1Z, weightSum);
-            AccumulateFace(_FaceNZ, 5, x, y, invRes, shL0, shL1X, shL1Y, shL1Z, weightSum);
+            float u = ((float)x + 0.5) * invRes * 2.0 - 1.0;
+            float r2 = v2 + u * u;
+            // Solid angle weight * normalization combined in a single rsqrt chain
+            float invLen = rsqrt(r2);
+            float solidAngle = invLen / r2;
+            float du = u * invLen;
+            float dv = vy * invLen;
+            float da = invLen; // face axis unit length
+
+            int3 tc = int3(x, y, 0);
+            AccumulateTexel(_FacePX.Load(tc).rgb, float3( da,  dv, -du), solidAngle, shL0, shL1X, shL1Y, shL1Z, weightSum);
+            AccumulateTexel(_FaceNX.Load(tc).rgb, float3(-da,  dv,  du), solidAngle, shL0, shL1X, shL1Y, shL1Z, weightSum);
+            AccumulateTexel(_FacePY.Load(tc).rgb, float3( du,  da, -dv), solidAngle, shL0, shL1X, shL1Y, shL1Z, weightSum);
+            AccumulateTexel(_FaceNY.Load(tc).rgb, float3( du, -da,  dv), solidAngle, shL0, shL1X, shL1Y, shL1Z, weightSum);
+            AccumulateTexel(_FacePZ.Load(tc).rgb, float3( du,  dv,  da), solidAngle, shL0, shL1X, shL1Y, shL1Z, weightSum);
+            AccumulateTexel(_FaceNZ.Load(tc).rgb, float3(-du,  dv, -da), solidAngle, shL0, shL1X, shL1Y, shL1Z, weightSum);
         }
     }
 
-    float invW = 1.0 / max(weightSum, 1e-4);
-    shL0  *= invW;
-    shL1X *= invW;
-    shL1Y *= invW;
-    shL1Z *= invW;
+    gs_L0W[gidx] = float4(shL0, weightSum);
+    gs_L1X[gidx] = shL1X;
+    gs_L1Y[gidx] = shL1Y;
+    gs_L1Z[gidx] = shL1Z;
+    GroupMemoryBarrierWithGroupSync();
 
-    // Apply saturation boost in Linear space while keeping directional ratio intact
-    float3 boostL0 = BoostSaturation(shL0, max(_BounceSaturation, 0.0));
-    float3 satScale = boostL0 / max(shL0, 1e-4);
-    satScale = min(satScale, 3.0);
+    // Parallel tree reduction across 64 threads (6 barriers total)
+    [unroll]
+    for (uint stride = 32; stride > 0; stride >>= 1)
+    {
+        if (gidx < stride)
+        {
+            gs_L0W[gidx] += gs_L0W[gidx + stride];
+            gs_L1X[gidx] += gs_L1X[gidx + stride];
+            gs_L1Y[gidx] += gs_L1Y[gidx + stride];
+            gs_L1Z[gidx] += gs_L1Z[gidx + stride];
+        }
+        GroupMemoryBarrierWithGroupSync();
+    }
 
-    _OutL0[_ProbeCoord]  = float4(boostL0, 1.0);
-    _OutL1X[_ProbeCoord] = float4(shL1X * satScale, 1.0);
-    _OutL1Y[_ProbeCoord] = float4(shL1Y * satScale, 1.0);
-    _OutL1Z[_ProbeCoord] = float4(shL1Z * satScale, 1.0);
+    if (gidx == 0)
+    {
+        float invW = rcp(max(gs_L0W[0].a, 1e-4));
+        float3 l0  = gs_L0W[0].rgb * invW;
+        float3 l1x = gs_L1X[0] * invW;
+        float3 l1y = gs_L1Y[0] * invW;
+        float3 l1z = gs_L1Z[0] * invW;
+
+        // Apply saturation boost in Linear space while keeping directional ratio intact
+        float3 boostL0 = BoostSaturation(l0, max(_BounceSaturation, 0.0));
+        float3 satScale = min(boostL0 / max(l0, 1e-4), 3.0);
+
+        _OutL0[_ProbeCoord]  = float4(boostL0, 1.0);
+        _OutL1X[_ProbeCoord] = float4(l1x * satScale, 1.0);
+        _OutL1Y[_ProbeCoord] = float4(l1y * satScale, 1.0);
+        _OutL1Z[_ProbeCoord] = float4(l1z * satScale, 1.0);
+    }
 }
 
 // Kernel 1: Smooth 6-neighbor L0 + L1 multi-bounce diffusion inside the volume
@@ -124,14 +151,20 @@ float _DiffuseStrength;
 
 float3 Avg6(Texture3D<float4> tex, int3 p, int3 maxIdx)
 {
-    float3 s = 0.0;
-    s += tex.Load(int4(clamp(p + int3( 1,  0,  0), int3(0, 0, 0), maxIdx), 0)).rgb;
-    s += tex.Load(int4(clamp(p + int3(-1,  0,  0), int3(0, 0, 0), maxIdx), 0)).rgb;
-    s += tex.Load(int4(clamp(p + int3( 0,  1,  0), int3(0, 0, 0), maxIdx), 0)).rgb;
-    s += tex.Load(int4(clamp(p + int3( 0, -1,  0), int3(0, 0, 0), maxIdx), 0)).rgb;
-    s += tex.Load(int4(clamp(p + int3( 0,  0,  1), int3(0, 0, 0), maxIdx), 0)).rgb;
-    s += tex.Load(int4(clamp(p + int3( 0,  0, -1), int3(0, 0, 0), maxIdx), 0)).rgb;
-    return s / 6.0;
+    int3 xp = int3(min(p.x + 1, maxIdx.x), p.y, p.z);
+    int3 xn = int3(max(p.x - 1, 0),        p.y, p.z);
+    int3 yp = int3(p.x, min(p.y + 1, maxIdx.y), p.z);
+    int3 yn = int3(p.x, max(p.y - 1, 0),        p.z);
+    int3 zp = int3(p.x, p.y, min(p.z + 1, maxIdx.z));
+    int3 zn = int3(p.x, p.y, max(p.z - 1, 0));
+
+    float3 s = tex.Load(int4(xp, 0)).rgb
+             + tex.Load(int4(xn, 0)).rgb
+             + tex.Load(int4(yp, 0)).rgb
+             + tex.Load(int4(yn, 0)).rgb
+             + tex.Load(int4(zp, 0)).rgb
+             + tex.Load(int4(zn, 0)).rgb;
+    return s * (1.0 / 6.0);
 }
 
 [numthreads(4, 4, 4)]

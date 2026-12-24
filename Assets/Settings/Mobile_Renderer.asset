@@ -52,7 +52,7 @@ MonoBehaviour:
   m_Settings:
     globalBounceMultiplier: 0.29
     enableNearCameraDetail: 1
-    nearDetailDistance: 2
+    nearDetailDistance: 30
     nearDetailFadeWidth: 1.14
     nearDetailIntensity: 0.4
     nearDetailWorldRadius: 0.485

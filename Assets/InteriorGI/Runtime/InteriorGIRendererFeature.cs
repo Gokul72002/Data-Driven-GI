@@ -146,11 +146,13 @@ namespace FunGame.InteriorGI
             if (m_ShadowRsmMat == null || m_EdgeAOMat == null || m_CompositeMat == null || m_VolumeBakeCompute == null)
                 return;
 
-            InteriorGIManager.UpdateDirtyTracking();
+            bool isProbeCapture = FunGame.SurfaceBounceGI.SurfaceBounceRendererFeature.IsCapturingProbes;
+            if (!isProbeCapture)
+                InteriorGIManager.UpdateDirtyTracking();
 
             m_Pass.renderPassEvent = RenderPassEvent.AfterRenderingDeferredLights;
             m_Pass.ConfigureInput(ScriptableRenderPassInput.Depth | ScriptableRenderPassInput.Normal);
-            m_Pass.Setup(m_Settings, m_ShadowRsmMat, m_EdgeAOMat, m_CompositeMat, m_VolumeBakeCompute);
+            m_Pass.Setup(m_Settings, m_ShadowRsmMat, m_EdgeAOMat, m_CompositeMat, m_VolumeBakeCompute, isProbeCapture);
             renderer.EnqueuePass(m_Pass);
         }
 
@@ -247,6 +249,9 @@ namespace FunGame.InteriorGI
         private static readonly int s_GBuffer2Id = Shader.PropertyToID("_GBuffer2");
 
         private static readonly int s_InvViewProjId = Shader.PropertyToID("_InteriorGI_InvViewProj");
+        private static readonly int s_AORay00Id = Shader.PropertyToID("_AO_Ray00");
+        private static readonly int s_AORayDXId = Shader.PropertyToID("_AO_RayDX");
+        private static readonly int s_AORayDYId = Shader.PropertyToID("_AO_RayDY");
         private static readonly int s_AOParamsId = Shader.PropertyToID("_AOParams");
         private static readonly int s_AOBlurParamsId = Shader.PropertyToID("_AOBlurParams");
         private static readonly int s_AOTextureId = Shader.PropertyToID("_InteriorGI_AOTexture");
@@ -262,6 +267,7 @@ namespace FunGame.InteriorGI
         private static readonly int s_Vol0L1ZId = Shader.PropertyToID("_Vol0_L1Z");
         private static readonly int s_Vol0WorldToNormId = Shader.PropertyToID("_Vol0_WorldToNorm");
         private static readonly int s_Vol0ParamsId = Shader.PropertyToID("_Vol0_Params");
+        private static readonly int s_Vol0DimsId = Shader.PropertyToID("_Vol0_Dims");
 
         private static readonly int s_Vol1L0Id = Shader.PropertyToID("_Vol1_L0");
         private static readonly int s_Vol1L1XId = Shader.PropertyToID("_Vol1_L1X");
@@ -269,6 +275,7 @@ namespace FunGame.InteriorGI
         private static readonly int s_Vol1L1ZId = Shader.PropertyToID("_Vol1_L1Z");
         private static readonly int s_Vol1WorldToNormId = Shader.PropertyToID("_Vol1_WorldToNorm");
         private static readonly int s_Vol1ParamsId = Shader.PropertyToID("_Vol1_Params");
+        private static readonly int s_Vol1DimsId = Shader.PropertyToID("_Vol1_Dims");
 
         private static readonly int s_LightOriginRangeId = Shader.PropertyToID("_LightOriginRange");
         private static readonly int s_ShadowBiasParamsId = Shader.PropertyToID("_ShadowBiasParams");
@@ -295,9 +302,12 @@ namespace FunGame.InteriorGI
         private RenderTexture m_RsmDepthRT;
         private readonly RenderTargetIdentifier[] m_RsmMrts = new RenderTargetIdentifier[3];
         private Texture3D m_FallbackTex3D;
+        private RenderTexture m_FallbackWhiteAO;
+        private RTHandle m_FallbackWhiteAOH;
 
         private GraphicsBuffer m_LightGpuBuffer;
         private GraphicsBuffer m_VplBuffer;
+        private int m_ActiveVplEnd = 0;
 
         private readonly InteriorGILightGPU[] m_GpuLightArray = new InteriorGILightGPU[InteriorGIManager.MaxShaderLights];
         private readonly Plane[] m_FrustumPlanes = new Plane[6];
@@ -305,9 +315,8 @@ namespace FunGame.InteriorGI
         private readonly List<InteriorGIRoomVolume> m_VisibleVolumes = new List<InteriorGIRoomVolume>(4);
         private readonly List<InteriorGILight> m_DirtyLights = new List<InteriorGILight>(16);
         private readonly List<InteriorGIRoomVolume> m_DirtyVolumes = new List<InteriorGIRoomVolume>(4);
-        private readonly List<MeshRenderer> m_TempOccluders = new List<MeshRenderer>(128);
+        private readonly List<InteriorGIManager.TrackedRendererData> m_TempOccluders = new List<InteriorGIManager.TrackedRendererData>(128);
 
-        private readonly MaterialPropertyBlock m_RsmMpb = new MaterialPropertyBlock();
         private readonly MaterialPropertyBlock m_PassMpb = new MaterialPropertyBlock();
 
         private InteriorGISettings m_Settings;
@@ -315,6 +324,7 @@ namespace FunGame.InteriorGI
         private Material m_EdgeAOMat;
         private Material m_CompositeMat;
         private ComputeShader m_VolumeBakeCompute;
+        private bool m_IsProbeCapture;
 
         private readonly ProfilingSampler m_SamplerCache = new ProfilingSampler("InteriorGI_UpdateCache");
         private readonly ProfilingSampler m_SamplerAO = new ProfilingSampler("InteriorGI_EdgeAO");
@@ -327,13 +337,14 @@ namespace FunGame.InteriorGI
             profilingSampler = new ProfilingSampler(featureName);
         }
 
-        public void Setup(InteriorGISettings settings, Material shadowRsmMat, Material edgeAOMat, Material compositeMat, ComputeShader volumeBakeCompute)
+        public void Setup(InteriorGISettings settings, Material shadowRsmMat, Material edgeAOMat, Material compositeMat, ComputeShader volumeBakeCompute, bool isProbeCapture)
         {
             m_Settings = settings;
             m_ShadowRsmMat = shadowRsmMat;
             m_EdgeAOMat = edgeAOMat;
             m_CompositeMat = compositeMat;
             m_VolumeBakeCompute = volumeBakeCompute;
+            m_IsProbeCapture = isProbeCapture;
         }
 
         private void EnsurePersistentResources()
@@ -349,7 +360,14 @@ namespace FunGame.InteriorGI
 
             if (m_ShadowAtlasColor == null || !m_ShadowAtlasColor.IsCreated())
             {
-                m_ShadowAtlasColor = new RenderTexture(atlasSize, atlasSize, 0, GraphicsFormat.R32_SFloat)
+                // R16_UNorm cuts 4K atlas VRAM & bandwidth in half (64 MB -> 32 MB) with 0.15 mm precision at 10 m range!
+                GraphicsFormat shadowFmt = GraphicsFormat.R32_SFloat;
+                if (SystemInfo.IsFormatSupported(GraphicsFormat.R16_UNorm, GraphicsFormatUsage.Render | GraphicsFormatUsage.Sample))
+                    shadowFmt = GraphicsFormat.R16_UNorm;
+                else if (SystemInfo.IsFormatSupported(GraphicsFormat.R16_SFloat, GraphicsFormatUsage.Render | GraphicsFormatUsage.Sample))
+                    shadowFmt = GraphicsFormat.R16_SFloat;
+
+                m_ShadowAtlasColor = new RenderTexture(atlasSize, atlasSize, 0, shadowFmt)
                 {
                     name = "_InteriorGI_ShadowAtlas",
                     filterMode = FilterMode.Point,
@@ -420,6 +438,24 @@ namespace FunGame.InteriorGI
                 m_FallbackTex3D.Apply(false, true);
             }
 
+            if (m_FallbackWhiteAO == null || !m_FallbackWhiteAO.IsCreated())
+            {
+                m_FallbackWhiteAO = new RenderTexture(1, 1, 0, GraphicsFormat.R8_UNorm)
+                {
+                    name = "_InteriorGI_WhiteAO",
+                    filterMode = FilterMode.Point,
+                    wrapMode = TextureWrapMode.Clamp
+                };
+                m_FallbackWhiteAO.Create();
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = m_FallbackWhiteAO;
+                GL.Clear(false, true, Color.white);
+                RenderTexture.active = prev;
+
+                m_FallbackWhiteAOH?.Release();
+                m_FallbackWhiteAOH = RTHandles.Alloc(m_FallbackWhiteAO);
+            }
+
             if (m_LightGpuBuffer == null || !m_LightGpuBuffer.IsValid())
             {
                 m_LightGpuBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, InteriorGIManager.MaxShaderLights, Marshal.SizeOf<InteriorGILightGPU>());
@@ -447,6 +483,10 @@ namespace FunGame.InteriorGI
                 UnityEngine.Object.DestroyImmediate(m_FallbackTex3D);
                 m_FallbackTex3D = null;
             }
+
+            m_FallbackWhiteAOH?.Release();
+            m_FallbackWhiteAOH = null;
+            ReleaseRT(ref m_FallbackWhiteAO);
 
             m_LightGpuBuffer?.Release();
             m_LightGpuBuffer = null;
@@ -478,11 +518,18 @@ namespace FunGame.InteriorGI
             m_DirtyVolumes.Clear();
 
             int maxUpdates = m_Settings.maxDirtyLightUpdatesPerFrame <= 0 ? int.MaxValue : m_Settings.maxDirtyLightUpdatesPerFrame;
+            int maxVplEnd = 0;
 
             for (int i = 0; i < m_VisibleLights.Count; i++)
             {
                 InteriorGILight l = m_VisibleLights[i];
                 bool hasSlots = InteriorGIManager.EnsureAtlasSlots(l);
+                if (hasSlots)
+                {
+                    int vplEnd = (l.atlasSlotBase + (l.lightType == InteriorLightType.Point ? 6 : 1)) * 64;
+                    if (vplEnd > maxVplEnd)
+                        maxVplEnd = vplEnd;
+                }
 
                 // Precompute view-projection matrices and GPU struct
                 InteriorGILightGPU gpu = default;
@@ -541,6 +588,8 @@ namespace FunGame.InteriorGI
                 }
             }
 
+            m_ActiveVplEnd = Mathf.Clamp(maxVplEnd, 0, MaxVplCapacity);
+
             if (m_VisibleLights.Count > 0)
             {
                 m_LightGpuBuffer.SetData(m_GpuLightArray, 0, 0, m_VisibleLights.Count);
@@ -569,7 +618,7 @@ namespace FunGame.InteriorGI
             public List<InteriorGILight> dirtyLights;
             public List<InteriorGILight> visibleLights;
             public List<InteriorGIRoomVolume> dirtyVolumes;
-            public List<MeshRenderer> tempOccluders;
+            public List<InteriorGIManager.TrackedRendererData> tempOccluders;
             public RenderTexture shadowAtlasColor;
             public RenderTexture shadowAtlasDepth;
             public RenderTexture rsmFluxRT;
@@ -581,8 +630,8 @@ namespace FunGame.InteriorGI
             public ComputeShader volumeBakeCompute;
             public GraphicsBuffer lightGpuBuffer;
             public GraphicsBuffer vplBuffer;
-            public MaterialPropertyBlock rsmMpb;
             public int visibleLightCount;
+            public int activeVplCount;
             public float indirectBounceIntensity;
             public float bounceColorSaturation;
             public float indirectRoomFill;
@@ -598,6 +647,9 @@ namespace FunGame.InteriorGI
             public TextureHandle cameraDepth;
             public TextureHandle cameraNormals;
             public Matrix4x4 invViewProj;
+            public Vector4 ray00;
+            public Vector4 rayDX;
+            public Vector4 rayDY;
             public Vector4 aoParams;
             public Vector4 blurParams;
             public MaterialPropertyBlock mpb;
@@ -633,10 +685,12 @@ namespace FunGame.InteriorGI
             public Texture vol0L0, vol0L1X, vol0L1Y, vol0L1Z;
             public Matrix4x4 vol0WorldToNorm;
             public Vector4 vol0Params;
+            public Vector4 vol0Dims;
 
             public Texture vol1L0, vol1L1X, vol1L1Y, vol1L1Z;
             public Matrix4x4 vol1WorldToNorm;
             public Vector4 vol1Params;
+            public Vector4 vol1Dims;
         }
 
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
@@ -654,8 +708,14 @@ namespace FunGame.InteriorGI
 
             PrepareFrameData(cameraData.camera);
 
-            // 1. Cache Update Pass (ONLY recorded when lights/objects/volumes actually moved!)
-            if (m_DirtyLights.Count > 0 || m_DirtyVolumes.Count > 0)
+            bool runAO = !m_IsProbeCapture && m_Settings.aoIntensity > 0.001f;
+
+            // Zero-cost early-out when nothing is visible and AO is disabled
+            if (!runAO && m_VisibleLights.Count == 0 && m_VisibleVolumes.Count == 0 && m_DirtyLights.Count == 0 && m_DirtyVolumes.Count == 0)
+                return;
+
+            // 1. Cache Update Pass (ONLY recorded when lights/objects/volumes actually moved, never recursively inside probe capture!)
+            if (!m_IsProbeCapture && (m_DirtyLights.Count > 0 || m_DirtyVolumes.Count > 0))
             {
                 using (IUnsafeRenderGraphBuilder builder = renderGraph.AddUnsafePass<CacheUpdatePassData>("InteriorGI_UpdateCache", out var cacheData, m_SamplerCache))
                 {
@@ -676,8 +736,8 @@ namespace FunGame.InteriorGI
                     cacheData.volumeBakeCompute = m_VolumeBakeCompute;
                     cacheData.lightGpuBuffer = m_LightGpuBuffer;
                     cacheData.vplBuffer = m_VplBuffer;
-                    cacheData.rsmMpb = m_RsmMpb;
                     cacheData.visibleLightCount = m_VisibleLights.Count;
+                    cacheData.activeVplCount = m_ActiveVplEnd;
                     cacheData.indirectBounceIntensity = m_Settings.indirectBounceIntensity;
                     cacheData.bounceColorSaturation = m_Settings.bounceColorSaturation;
                     cacheData.indirectRoomFill = m_Settings.indirectRoomFill;
@@ -698,114 +758,141 @@ namespace FunGame.InteriorGI
             Matrix4x4 gpuProj = GL.GetGPUProjectionMatrix(cameraData.GetProjectionMatrix(), !resourceData.isActiveTargetBackBuffer);
             Matrix4x4 invViewProj = (gpuProj * cameraData.GetViewMatrix()).inverse;
 
-            // Derive Render Graph descriptors from activeColorTexture
-            TextureDesc aoDesc = resourceData.activeColorTexture.GetDescriptor(renderGraph);
-            aoDesc.depthBufferBits = 0;
-            aoDesc.msaaSamples = MSAASamples.None;
-            aoDesc.clearBuffer = false;
-            aoDesc.format = GraphicsFormat.R8G8B8A8_UNorm;
-            if (m_Settings.downsampleAO)
+            TextureHandle aoFinalTex;
+            if (runAO)
             {
-                aoDesc.sizeMode = TextureSizeMode.Explicit;
-                aoDesc.width = Mathf.Max(1, cameraData.cameraTargetDescriptor.width / 2);
-                aoDesc.height = Mathf.Max(1, cameraData.cameraTargetDescriptor.height / 2);
-            }
+                // Precompute world-space corner rays per unit linear eye depth on CPU (replaces 28 float4x4 multiplies/pixel!)
+                float nearRaw = SystemInfo.usesReversedZBuffer
+                    ? 1f
+                    : ((SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLCore || SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLES3) ? -1f : 0f);
+                Vector3 camPos = cameraData.camera.transform.position;
+                float invNear = 1f / Mathf.Max(cameraData.camera.nearClipPlane, 1e-4f);
+                Vector3 p00 = invViewProj.MultiplyPoint(new Vector3(-1f, -1f, nearRaw));
+                Vector3 p10 = invViewProj.MultiplyPoint(new Vector3( 1f, -1f, nearRaw));
+                Vector3 p01 = invViewProj.MultiplyPoint(new Vector3(-1f,  1f, nearRaw));
+                Vector3 ray00 = (p00 - camPos) * invNear;
+                Vector3 rayDX = ((p10 - camPos) * invNear) - ray00;
+                Vector3 rayDY = ((p01 - camPos) * invNear) - ray00;
 
-            aoDesc.name = "_InteriorGI_AORaw";
-            TextureHandle aoTex0 = renderGraph.CreateTexture(aoDesc);
-
-            aoDesc.name = "_InteriorGI_AOBlurH";
-            TextureHandle aoTex1 = renderGraph.CreateTexture(aoDesc);
-
-            TextureDesc aoFinalDesc = aoDesc;
-            aoFinalDesc.format = GraphicsFormat.R8_UNorm;
-            aoFinalDesc.name = "_InteriorGI_AOFinal";
-            TextureHandle aoFinalTex = renderGraph.CreateTexture(aoFinalDesc);
-
-            int aoW = m_Settings.downsampleAO ? Mathf.Max(1, cameraData.cameraTargetDescriptor.width / 2) : cameraData.cameraTargetDescriptor.width;
-            int aoH = m_Settings.downsampleAO ? Mathf.Max(1, cameraData.cameraTargetDescriptor.height / 2) : cameraData.cameraTargetDescriptor.height;
-            Vector4 aoParams = new Vector4(m_Settings.aoIntensity, m_Settings.aoWorldRadius, m_Settings.aoFalloff, m_Settings.edgeCreaseBoost);
-            Vector4 blurParams = new Vector4(m_Settings.blurDepthSensitivity, m_Settings.blurNormalPower, 1f / Mathf.Max(1, aoW), 1f / Mathf.Max(1, aoH));
-
-            // 2. Edge-Detected AO Pass
-            using (IRasterRenderGraphBuilder builder = renderGraph.AddRasterRenderPass<EdgeAOPassData>("InteriorGI_EdgeAO", out var aoData, m_SamplerAO))
-            {
-                aoData.material = m_EdgeAOMat;
-                aoData.cameraDepth = resourceData.cameraDepthTexture;
-                aoData.cameraNormals = resourceData.cameraNormalsTexture;
-                aoData.invViewProj = invViewProj;
-                aoData.aoParams = aoParams;
-                aoData.blurParams = blurParams;
-                aoData.mpb = m_PassMpb;
-
-                builder.UseTexture(aoData.cameraDepth, AccessFlags.Read);
-                builder.UseTexture(aoData.cameraNormals, AccessFlags.Read);
-                builder.SetRenderAttachment(aoTex0, 0, AccessFlags.Write);
-
-                builder.SetRenderFunc(static (EdgeAOPassData data, RasterGraphContext context) =>
+                // Derive Render Graph descriptors from activeColorTexture
+                TextureDesc aoDesc = resourceData.activeColorTexture.GetDescriptor(renderGraph);
+                aoDesc.depthBufferBits = 0;
+                aoDesc.msaaSamples = MSAASamples.None;
+                aoDesc.clearBuffer = false;
+                aoDesc.format = GraphicsFormat.R8G8B8A8_UNorm;
+                if (m_Settings.downsampleAO)
                 {
-                    data.mpb.Clear();
-                    data.mpb.SetVector(s_BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
-                    data.mpb.SetTexture(s_CameraDepthTexId, data.cameraDepth);
-                    data.mpb.SetTexture(s_CameraNormalsTexId, data.cameraNormals);
-                    data.mpb.SetMatrix(s_InvViewProjId, data.invViewProj);
-                    data.mpb.SetVector(s_AOParamsId, data.aoParams);
-                    data.mpb.SetVector(s_AOBlurParamsId, data.blurParams);
+                    aoDesc.sizeMode = TextureSizeMode.Explicit;
+                    aoDesc.width = Mathf.Max(1, cameraData.cameraTargetDescriptor.width / 2);
+                    aoDesc.height = Mathf.Max(1, cameraData.cameraTargetDescriptor.height / 2);
+                }
 
-                    context.cmd.DrawProcedural(Matrix4x4.identity, data.material, 0, MeshTopology.Triangles, 3, 1, data.mpb);
-                });
-            }
+                aoDesc.name = "_InteriorGI_AORaw";
+                TextureHandle aoTex0 = renderGraph.CreateTexture(aoDesc);
 
-            // 3. Separable Edge-Preserving Bilateral Blur H
-            using (IRasterRenderGraphBuilder builder = renderGraph.AddRasterRenderPass<BlurPassData>("InteriorGI_BilateralBlurH", out var blurHData, m_SamplerBlurH))
-            {
-                blurHData.material = m_EdgeAOMat;
-                blurHData.passIndex = 1;
-                blurHData.sourceAO = aoTex0;
-                blurHData.cameraDepth = resourceData.cameraDepthTexture;
-                blurHData.blurParams = blurParams;
-                blurHData.mpb = m_PassMpb;
+                aoDesc.name = "_InteriorGI_AOBlurH";
+                TextureHandle aoTex1 = renderGraph.CreateTexture(aoDesc);
 
-                builder.UseTexture(blurHData.sourceAO, AccessFlags.Read);
-                builder.UseTexture(blurHData.cameraDepth, AccessFlags.Read);
-                builder.SetRenderAttachment(aoTex1, 0, AccessFlags.Write);
+                TextureDesc aoFinalDesc = aoDesc;
+                aoFinalDesc.format = GraphicsFormat.R8_UNorm;
+                aoFinalDesc.name = "_InteriorGI_AOFinal";
+                aoFinalTex = renderGraph.CreateTexture(aoFinalDesc);
 
-                builder.SetRenderFunc(static (BlurPassData data, RasterGraphContext context) =>
+                int aoW = m_Settings.downsampleAO ? Mathf.Max(1, cameraData.cameraTargetDescriptor.width / 2) : cameraData.cameraTargetDescriptor.width;
+                int aoH = m_Settings.downsampleAO ? Mathf.Max(1, cameraData.cameraTargetDescriptor.height / 2) : cameraData.cameraTargetDescriptor.height;
+                Vector4 aoParams = new Vector4(m_Settings.aoIntensity, m_Settings.aoWorldRadius, m_Settings.aoFalloff, m_Settings.edgeCreaseBoost);
+                Vector4 blurParams = new Vector4(m_Settings.blurDepthSensitivity, m_Settings.blurNormalPower, 1f / Mathf.Max(1, aoW), 1f / Mathf.Max(1, aoH));
+
+                // 2. Edge-Detected AO Pass
+                using (IRasterRenderGraphBuilder builder = renderGraph.AddRasterRenderPass<EdgeAOPassData>("InteriorGI_EdgeAO", out var aoData, m_SamplerAO))
                 {
-                    data.mpb.Clear();
-                    data.mpb.SetVector(s_BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
-                    data.mpb.SetTexture(s_BlitTextureId, data.sourceAO);
-                    data.mpb.SetTexture(s_CameraDepthTexId, data.cameraDepth);
-                    data.mpb.SetVector(s_AOBlurParamsId, data.blurParams);
+                    aoData.material = m_EdgeAOMat;
+                    aoData.cameraDepth = resourceData.cameraDepthTexture;
+                    aoData.cameraNormals = resourceData.cameraNormalsTexture;
+                    aoData.invViewProj = invViewProj;
+                    aoData.ray00 = new Vector4(ray00.x, ray00.y, ray00.z, 0f);
+                    aoData.rayDX = new Vector4(rayDX.x, rayDX.y, rayDX.z, 0f);
+                    aoData.rayDY = new Vector4(rayDY.x, rayDY.y, rayDY.z, 0f);
+                    aoData.aoParams = aoParams;
+                    aoData.blurParams = blurParams;
+                    aoData.mpb = m_PassMpb;
 
-                    context.cmd.DrawProcedural(Matrix4x4.identity, data.material, data.passIndex, MeshTopology.Triangles, 3, 1, data.mpb);
-                });
-            }
+                    builder.UseTexture(aoData.cameraDepth, AccessFlags.Read);
+                    builder.UseTexture(aoData.cameraNormals, AccessFlags.Read);
+                    builder.SetRenderAttachment(aoTex0, 0, AccessFlags.Write);
 
-            // 4. Separable Edge-Preserving Bilateral Blur V
-            using (IRasterRenderGraphBuilder builder = renderGraph.AddRasterRenderPass<BlurPassData>("InteriorGI_BilateralBlurV", out var blurVData, m_SamplerBlurV))
-            {
-                blurVData.material = m_EdgeAOMat;
-                blurVData.passIndex = 2;
-                blurVData.sourceAO = aoTex1;
-                blurVData.cameraDepth = resourceData.cameraDepthTexture;
-                blurVData.blurParams = blurParams;
-                blurVData.mpb = m_PassMpb;
+                    builder.SetRenderFunc(static (EdgeAOPassData data, RasterGraphContext context) =>
+                    {
+                        data.mpb.Clear();
+                        data.mpb.SetVector(s_BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
+                        data.mpb.SetTexture(s_CameraDepthTexId, data.cameraDepth);
+                        data.mpb.SetTexture(s_CameraNormalsTexId, data.cameraNormals);
+                        data.mpb.SetMatrix(s_InvViewProjId, data.invViewProj);
+                        data.mpb.SetVector(s_AORay00Id, data.ray00);
+                        data.mpb.SetVector(s_AORayDXId, data.rayDX);
+                        data.mpb.SetVector(s_AORayDYId, data.rayDY);
+                        data.mpb.SetVector(s_AOParamsId, data.aoParams);
+                        data.mpb.SetVector(s_AOBlurParamsId, data.blurParams);
 
-                builder.UseTexture(blurVData.sourceAO, AccessFlags.Read);
-                builder.UseTexture(blurVData.cameraDepth, AccessFlags.Read);
-                builder.SetRenderAttachment(aoFinalTex, 0, AccessFlags.Write);
+                        context.cmd.DrawProcedural(Matrix4x4.identity, data.material, 0, MeshTopology.Triangles, 3, 1, data.mpb);
+                    });
+                }
 
-                builder.SetRenderFunc(static (BlurPassData data, RasterGraphContext context) =>
+                // 3. Separable Edge-Preserving Bilateral Blur H
+                using (IRasterRenderGraphBuilder builder = renderGraph.AddRasterRenderPass<BlurPassData>("InteriorGI_BilateralBlurH", out var blurHData, m_SamplerBlurH))
                 {
-                    data.mpb.Clear();
-                    data.mpb.SetVector(s_BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
-                    data.mpb.SetTexture(s_BlitTextureId, data.sourceAO);
-                    data.mpb.SetTexture(s_CameraDepthTexId, data.cameraDepth);
-                    data.mpb.SetVector(s_AOBlurParamsId, data.blurParams);
+                    blurHData.material = m_EdgeAOMat;
+                    blurHData.passIndex = 1;
+                    blurHData.sourceAO = aoTex0;
+                    blurHData.cameraDepth = resourceData.cameraDepthTexture;
+                    blurHData.blurParams = blurParams;
+                    blurHData.mpb = m_PassMpb;
 
-                    context.cmd.DrawProcedural(Matrix4x4.identity, data.material, data.passIndex, MeshTopology.Triangles, 3, 1, data.mpb);
-                });
+                    builder.UseTexture(blurHData.sourceAO, AccessFlags.Read);
+                    builder.UseTexture(blurHData.cameraDepth, AccessFlags.Read);
+                    builder.SetRenderAttachment(aoTex1, 0, AccessFlags.Write);
+
+                    builder.SetRenderFunc(static (BlurPassData data, RasterGraphContext context) =>
+                    {
+                        data.mpb.Clear();
+                        data.mpb.SetVector(s_BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
+                        data.mpb.SetTexture(s_BlitTextureId, data.sourceAO);
+                        data.mpb.SetTexture(s_CameraDepthTexId, data.cameraDepth);
+                        data.mpb.SetVector(s_AOBlurParamsId, data.blurParams);
+
+                        context.cmd.DrawProcedural(Matrix4x4.identity, data.material, data.passIndex, MeshTopology.Triangles, 3, 1, data.mpb);
+                    });
+                }
+
+                // 4. Separable Edge-Preserving Bilateral Blur V
+                using (IRasterRenderGraphBuilder builder = renderGraph.AddRasterRenderPass<BlurPassData>("InteriorGI_BilateralBlurV", out var blurVData, m_SamplerBlurV))
+                {
+                    blurVData.material = m_EdgeAOMat;
+                    blurVData.passIndex = 2;
+                    blurVData.sourceAO = aoTex1;
+                    blurVData.cameraDepth = resourceData.cameraDepthTexture;
+                    blurVData.blurParams = blurParams;
+                    blurVData.mpb = m_PassMpb;
+
+                    builder.UseTexture(blurVData.sourceAO, AccessFlags.Read);
+                    builder.UseTexture(blurVData.cameraDepth, AccessFlags.Read);
+                    builder.SetRenderAttachment(aoFinalTex, 0, AccessFlags.Write);
+
+                    builder.SetRenderFunc(static (BlurPassData data, RasterGraphContext context) =>
+                    {
+                        data.mpb.Clear();
+                        data.mpb.SetVector(s_BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
+                        data.mpb.SetTexture(s_BlitTextureId, data.sourceAO);
+                        data.mpb.SetTexture(s_CameraDepthTexId, data.cameraDepth);
+                        data.mpb.SetVector(s_AOBlurParamsId, data.blurParams);
+
+                        context.cmd.DrawProcedural(Matrix4x4.identity, data.material, data.passIndex, MeshTopology.Triangles, 3, 1, data.mpb);
+                    });
+                }
+            }
+            else
+            {
+                aoFinalTex = renderGraph.ImportTexture(m_FallbackWhiteAOH);
             }
 
             // 5. Copy Active Color using built-in AddBlitPass before compositing
@@ -868,6 +955,7 @@ namespace FunGame.InteriorGI
                     data.mpb.SetTexture(s_Vol0L1ZId, data.vol0L1Z);
                     data.mpb.SetMatrix(s_Vol0WorldToNormId, data.vol0WorldToNorm);
                     data.mpb.SetVector(s_Vol0ParamsId, data.vol0Params);
+                    data.mpb.SetVector(s_Vol0DimsId, data.vol0Dims);
 
                     data.mpb.SetTexture(s_Vol1L0Id, data.vol1L0);
                     data.mpb.SetTexture(s_Vol1L1XId, data.vol1L1X);
@@ -875,6 +963,7 @@ namespace FunGame.InteriorGI
                     data.mpb.SetTexture(s_Vol1L1ZId, data.vol1L1Z);
                     data.mpb.SetMatrix(s_Vol1WorldToNormId, data.vol1WorldToNorm);
                     data.mpb.SetVector(s_Vol1ParamsId, data.vol1Params);
+                    data.mpb.SetVector(s_Vol1DimsId, data.vol1Dims);
 
                     context.cmd.DrawProcedural(Matrix4x4.identity, data.material, 0, MeshTopology.Triangles, 3, 1, data.mpb);
                 });
@@ -913,6 +1002,9 @@ namespace FunGame.InteriorGI
             float contrast = m_Settings != null ? m_Settings.giDirectionalContrast : 1.35f;
             Vector4 volParams = new Vector4(1f, edgeBlendNorm, v.indirectBoost, contrast);
 
+            Vector3Int gr = v.GridResolution;
+            Vector4 volDims = new Vector4(gr.x, gr.y, gr.z, 0f);
+
             if (index == 0)
             {
                 compData.vol0L0 = v.volumeL0;
@@ -921,6 +1013,7 @@ namespace FunGame.InteriorGI
                 compData.vol0L1Z = v.volumeL1Z;
                 compData.vol0WorldToNorm = v.WorldToVolumeNormalized;
                 compData.vol0Params = volParams;
+                compData.vol0Dims = volDims;
             }
             else
             {
@@ -930,6 +1023,7 @@ namespace FunGame.InteriorGI
                 compData.vol1L1Z = v.volumeL1Z;
                 compData.vol1WorldToNorm = v.WorldToVolumeNormalized;
                 compData.vol1Params = volParams;
+                compData.vol1Dims = volDims;
             }
         }
 
@@ -987,7 +1081,7 @@ namespace FunGame.InteriorGI
                     cmd.SetGlobalVector(s_LightOriginRangeId, new Vector4(pos.x, pos.y, pos.z, light.range));
                     cmd.SetGlobalVector(s_ShadowBiasParamsId, new Vector4(light.shadowBias, light.shadowNormalBias, 0f, 0f));
 
-                    DrawOccludersPass(cmd, data.tempOccluders, data.shadowRsmMat, 1, null);
+                    DrawOccludersPass(cmd, data.tempOccluders, data.shadowRsmMat, 1, false);
                     cmd.DisableScissorRect();
 
                     // B) Render Reflective Shadow Map (RSM) & Extract VPLs if bounce > 0
@@ -1012,7 +1106,7 @@ namespace FunGame.InteriorGI
                         float bdSlope = Mathf.Tan(Mathf.Clamp(light.barnDoorAngle, 1f, 89f) * Mathf.Deg2Rad);
                         cmd.SetGlobalVector(s_LightRsmShapeId, new Vector4(light.doubleSided ? 1f : 0f, bdSlope, light.spotSoftness, 0f));
 
-                        DrawOccludersPass(cmd, data.tempOccluders, data.shadowRsmMat, 2, data.rsmMpb);
+                        DrawOccludersPass(cmd, data.tempOccluders, data.shadowRsmMat, 2, true);
 
                         int rsmGridDim = light.lightType == InteriorLightType.Point ? RsmGridDimPoint : RsmGridDimSpot;
                         int vplOffset = light.atlasSlotBase * 64 + (light.lightType == InteriorLightType.Point ? face * 16 : 0);
@@ -1070,7 +1164,7 @@ namespace FunGame.InteriorGI
                     cmd.SetComputeVectorParam(data.volumeBakeCompute, "_BaseRoomAmbient", new Vector4(baseLin.r, baseLin.g, baseLin.b, vol.bounceDiffusion));
                     cmd.SetComputeVectorParam(data.volumeBakeCompute, "_IndirectBounceParams", new Vector4(data.indirectBounceIntensity, data.indirectRoomFill, 0f, 0f));
                     cmd.SetComputeIntParam(data.volumeBakeCompute, "_VolumeLightCount", data.visibleLightCount);
-                    cmd.SetComputeIntParam(data.volumeBakeCompute, "_VolumeVPLCount", MaxVplCapacity);
+                    cmd.SetComputeIntParam(data.volumeBakeCompute, "_VolumeVPLCount", data.activeVplCount);
 
                     cmd.SetComputeBufferParam(data.volumeBakeCompute, 1, "_VolumeLights", data.lightGpuBuffer);
                     cmd.SetComputeBufferParam(data.volumeBakeCompute, 1, "_VPLReadBuffer", data.vplBuffer);
@@ -1115,52 +1209,59 @@ namespace FunGame.InteriorGI
             cmd.SetViewport(new Rect(0, 0, data.cameraPixelWidth, data.cameraPixelHeight));
         }
 
-        private static void DrawOccludersPass(CommandBuffer cmd, List<MeshRenderer> occluders, Material mat, int passIndex, MaterialPropertyBlock mpb)
+        private static void DrawOccludersPass(CommandBuffer cmd, List<InteriorGIManager.TrackedRendererData> occluders, Material mat, int passIndex, bool setRsmGlobals)
         {
+            Material lastMat = null;
+            bool hasLastMat = false;
             for (int i = 0; i < occluders.Count; i++)
             {
-                MeshRenderer mr = occluders[i];
+                var td = occluders[i];
+                MeshRenderer mr = td.renderer;
                 if (mr == null)
                     continue;
 
-                MeshFilter mf = mr.GetComponent<MeshFilter>();
-                Mesh mesh = mf != null ? mf.sharedMesh : null;
+                Mesh mesh = td.meshFilter != null ? td.meshFilter.sharedMesh : null;
                 int subCount = mesh != null ? mesh.subMeshCount : 1;
 
-                if (mpb != null)
+                if (setRsmGlobals)
                 {
-                    Material[] mats = mr.sharedMaterials;
+                    Material[] mats = td.sharedMaterials;
                     for (int s = 0; s < subCount; s++)
                     {
                         Material srcMat = (mats != null && s < mats.Length) ? mats[s] : null;
-                        mpb.Clear();
-                        Color baseCol = new Color(0.75f, 0.75f, 0.75f, 1f);
-                        Texture baseTex = Texture2D.whiteTexture;
-                        Vector4 st = new Vector4(1f, 1f, 0f, 0f);
-
-                        if (srcMat != null)
+                        // Deduplicate redundant global uploads when consecutive submeshes share the same Material!
+                        if (!hasLastMat || srcMat != lastMat)
                         {
-                            if (srcMat.HasProperty(s_BaseColorId))
-                                baseCol = srcMat.GetColor(s_BaseColorId);
-                            else if (srcMat.HasProperty(s_ColorId))
-                                baseCol = srcMat.GetColor(s_ColorId);
+                            hasLastMat = true;
+                            lastMat = srcMat;
+                            Color baseCol = new Color(0.75f, 0.75f, 0.75f, 1f);
+                            Texture baseTex = Texture2D.whiteTexture;
+                            Vector4 st = new Vector4(1f, 1f, 0f, 0f);
 
-                            if (srcMat.HasProperty(s_BaseMapId))
+                            if (srcMat != null)
                             {
-                                Texture t = srcMat.GetTexture(s_BaseMapId);
-                                if (t != null) baseTex = t;
-                                st = srcMat.GetVector(s_BaseMapSTId);
+                                if (srcMat.HasProperty(s_BaseColorId))
+                                    baseCol = srcMat.GetColor(s_BaseColorId);
+                                else if (srcMat.HasProperty(s_ColorId))
+                                    baseCol = srcMat.GetColor(s_ColorId);
+
+                                if (srcMat.HasProperty(s_BaseMapId))
+                                {
+                                    Texture t = srcMat.GetTexture(s_BaseMapId);
+                                    if (t != null) baseTex = t;
+                                    st = srcMat.GetVector(s_BaseMapSTId);
+                                }
+                                else if (srcMat.HasProperty(s_MainTexId))
+                                {
+                                    Texture t = srcMat.GetTexture(s_MainTexId);
+                                    if (t != null) baseTex = t;
+                                }
                             }
-                            else if (srcMat.HasProperty(s_MainTexId))
-                            {
-                                Texture t = srcMat.GetTexture(s_MainTexId);
-                                if (t != null) baseTex = t;
-                            }
+
+                            cmd.SetGlobalColor(s_RsmBaseColorId, baseCol.linear);
+                            cmd.SetGlobalTexture(s_RsmBaseMapId, baseTex);
+                            cmd.SetGlobalVector(s_RsmBaseMapSTId, st);
                         }
-
-                        cmd.SetGlobalColor(s_RsmBaseColorId, baseCol.linear);
-                        cmd.SetGlobalTexture(s_RsmBaseMapId, baseTex);
-                        cmd.SetGlobalVector(s_RsmBaseMapSTId, st);
                         cmd.DrawRenderer(mr, mat, s, passIndex);
                     }
                 }
