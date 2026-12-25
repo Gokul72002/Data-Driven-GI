@@ -32,7 +32,7 @@ namespace FunGame.InteriorGI.Editor
             }
         }
 
-        [MenuItem("Tools/Interior GI/Verify & Setup URP Renderer", false, 90)]
+        [MenuItem("Tools/DDGI/Verify & Setup URP Renderer", false, 90)]
         public static void SetupAllRenderersMenu()
         {
             string[] guids = AssetDatabase.FindAssets("t:UniversalRendererData");

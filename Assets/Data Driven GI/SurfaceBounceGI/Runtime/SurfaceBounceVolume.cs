@@ -20,7 +20,7 @@ namespace FunGame.SurfaceBounceGI
     /// </summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]
-    [AddComponentMenu("Surface Bounce GI/Surface Bounce Volume")]
+    [AddComponentMenu("DDGI/Bounce Light Volume")]
     public class SurfaceBounceVolume : MonoBehaviour
     {
         public static readonly List<SurfaceBounceVolume> ActiveVolumes = new List<SurfaceBounceVolume>(16);

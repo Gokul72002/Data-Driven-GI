@@ -35,11 +35,11 @@ namespace FunGame.InteriorGI.Editor
 
         private double m_LastRefreshTime;
 
-        [MenuItem("Tools/Interior GI/Master Control", false, 0)]
-        [MenuItem("Window/Rendering/Interior GI Master Control", false, 100)]
+        [MenuItem("Tools/DDGI/Master Control", false, 0)]
+        [MenuItem("Window/Rendering/DDGI Master Control", false, 100)]
         public static void OpenWindow()
         {
-            var win = GetWindow<InteriorGIMasterWindow>("GI Master Control");
+            var win = GetWindow<InteriorGIMasterWindow>("DDGI Master Control");
             win.minSize = new Vector2(460f, 560f);
             win.RefreshRendererList();
             win.Show();
@@ -152,7 +152,7 @@ namespace FunGame.InteriorGI.Editor
         {
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("Interior GI + Surface Bounce Master Control", m_HeaderStyle);
+            EditorGUILayout.LabelField("DDGI Master Control (Indirect + Bounce)", m_HeaderStyle);
             if (GUILayout.Button("Refresh", GUILayout.Width(68)))
                 RefreshRendererList();
             EditorGUILayout.EndHorizontal();
@@ -279,7 +279,7 @@ namespace FunGame.InteriorGI.Editor
                 EditorGUILayout.EndHorizontal();
 
                 // Row 3: InteriorGI Renderer Feature
-                DrawFeatureRow<InteriorGIRendererFeature>(rd, "Interior GI Feature");
+                DrawFeatureRow<InteriorGIRendererFeature>(rd, "DDGI Feature (Indirect + Bounce)");
 
                 // Row 4: SurfaceBounceGI Renderer Feature
                 DrawFeatureRow<SurfaceBounceRendererFeature>(rd, "Surface Bounce GI Feature");
@@ -343,8 +343,8 @@ namespace FunGame.InteriorGI.Editor
             var interiorFeat = FindFeature<InteriorGIRendererFeature>(rd);
             var bounceFeat = FindFeature<SurfaceBounceRendererFeature>(rd);
 
-            // Interior GI Settings
-            m_FoldInteriorSettings = EditorGUILayout.BeginFoldoutHeaderGroup(m_FoldInteriorSettings, $"Interior GI Settings ({rd.name})");
+            // DDGI Settings (Indirect + Unified Bounce)
+            m_FoldInteriorSettings = EditorGUILayout.BeginFoldoutHeaderGroup(m_FoldInteriorSettings, $"DDGI Settings ({rd.name})");
             if (m_FoldInteriorSettings)
             {
                 if (interiorFeat == null)
@@ -390,10 +390,24 @@ namespace FunGame.InteriorGI.Editor
                     s.shadowEdgeMode = (ShadowEdgeOverride)EditorGUILayout.EnumPopup("Shadow Edge Mode", s.shadowEdgeMode);
                     s.maxDirtyLightUpdatesPerFrame = EditorGUILayout.IntSlider("Dirty Lights / Frame (0=All)", s.maxDirtyLightUpdatesPerFrame, 0, 8);
 
+                    EditorGUILayout.Space(3);
+                    EditorGUILayout.LabelField("Unified Bounce Light (Single-Pass)", EditorStyles.boldLabel);
+                    s.enableUnifiedSurfaceBounce = EditorGUILayout.Toggle("Enable Unified Bounce", s.enableUnifiedSurfaceBounce);
+                    s.surfaceBounceMultiplier = EditorGUILayout.Slider("Bounce Volume Multiplier", s.surfaceBounceMultiplier, 0f, 4f);
+                    s.enableNearCameraDetail = EditorGUILayout.Toggle("Near-Camera Detail Bounce", s.enableNearCameraDetail);
+                    if (s.enableNearCameraDetail)
+                    {
+                        s.nearDetailDistance = EditorGUILayout.Slider("Near Detail Distance", s.nearDetailDistance, 1f, 30f);
+                        s.nearDetailFadeWidth = EditorGUILayout.Slider("Near Detail Fade Width", s.nearDetailFadeWidth, 0.5f, 10f);
+                        s.nearDetailIntensity = EditorGUILayout.Slider("Near Detail Intensity", s.nearDetailIntensity, 0f, 3f);
+                        s.nearDetailWorldRadius = EditorGUILayout.Slider("Near Detail World Radius", s.nearDetailWorldRadius, 0.2f, 2.5f);
+                        s.nearDetailSaturation = EditorGUILayout.Slider("Near Detail Saturation", s.nearDetailSaturation, 0f, 2.5f);
+                    }
+
                     EditorGUILayout.EndVertical();
                     if (EditorGUI.EndChangeCheck())
                     {
-                        Undo.RecordObject(interiorFeat, "Edit Interior GI Settings");
+                        Undo.RecordObject(interiorFeat, "Edit DDGI Settings");
                         EditorUtility.SetDirty(interiorFeat);
                         EditorUtility.SetDirty(rd);
                         InteriorGIManager.MarkAllDirty();
@@ -492,7 +506,7 @@ namespace FunGame.InteriorGI.Editor
         private void DrawSceneLightsSection()
         {
             var lights = FindObjectsByType<InteriorGILight>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-            m_FoldLights = EditorGUILayout.BeginFoldoutHeaderGroup(m_FoldLights, $"Interior GI Lights ({lights.Length})");
+            m_FoldLights = EditorGUILayout.BeginFoldoutHeaderGroup(m_FoldLights, $"DDGI Lights ({lights.Length})");
             if (!m_FoldLights)
             {
                 EditorGUILayout.EndFoldoutHeaderGroup();
@@ -552,7 +566,7 @@ namespace FunGame.InteriorGI.Editor
         private void DrawRoomVolumesSection()
         {
             var vols = FindObjectsByType<InteriorGIRoomVolume>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-            m_FoldRoomVolumes = EditorGUILayout.BeginFoldoutHeaderGroup(m_FoldRoomVolumes, $"Room Irradiance Volumes ({vols.Length})");
+            m_FoldRoomVolumes = EditorGUILayout.BeginFoldoutHeaderGroup(m_FoldRoomVolumes, $"Indirect Light Volumes ({vols.Length})");
             if (!m_FoldRoomVolumes)
             {
                 EditorGUILayout.EndFoldoutHeaderGroup();
@@ -720,12 +734,12 @@ namespace FunGame.InteriorGI.Editor
             EditorUtility.SetDirty(rendererData);
         }
 
-        [MenuItem("Tools/Interior GI/Export System Package...", false, 200)]
+        [MenuItem("Tools/DDGI/Export System Package...", false, 200)]
         public static void ExportSystemPackageWithDialog()
         {
             string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-            string defaultPath = Path.Combine(downloads, "InteriorGI_SurfaceBounceGI.unitypackage");
-            string savePath = EditorUtility.SaveFilePanel("Export Interior GI + Surface Bounce GI Package", downloads, "InteriorGI_SurfaceBounceGI", "unitypackage");
+            string defaultPath = Path.Combine(downloads, "DDGI_Package.unitypackage");
+            string savePath = EditorUtility.SaveFilePanel("Export DDGI Package", downloads, "DDGI_Package", "unitypackage");
             if (string.IsNullOrEmpty(savePath))
                 return;
 
@@ -734,7 +748,7 @@ namespace FunGame.InteriorGI.Editor
                 savePath,
                 ExportPackageOptions.Recurse);
 
-            Debug.Log($"[InteriorGI] Exported package to: {savePath}");
+            Debug.Log($"[DDGI] Exported package to: {savePath}");
             EditorUtility.RevealInFinder(savePath);
         }
     }

@@ -27,7 +27,7 @@ namespace FunGame.SurfaceBounceGI.Editor
             }
         }
 
-        [MenuItem("Tools/Surface Bounce GI/Verify & Setup URP Renderer", false, 110)]
+        [MenuItem("Tools/DDGI/Verify & Setup Legacy Bounce Renderer", false, 110)]
         public static void SetupMenu()
         {
             string[] guids = AssetDatabase.FindAssets("t:UniversalRendererData");

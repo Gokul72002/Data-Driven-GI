@@ -75,7 +75,7 @@ namespace FunGame.InteriorGI
         [Range(0f, 2.5f)] public float nearDetailSaturation = 1.35f;
     }
 
-    [DisallowMultipleRendererFeature("Interior GI")]
+    [DisallowMultipleRendererFeature("DDGI")]
     [SupportedOnRenderer(typeof(UniversalRendererData))]
     public class InteriorGIRendererFeature : ScriptableRendererFeature
     {

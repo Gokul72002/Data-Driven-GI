@@ -35,7 +35,7 @@ namespace FunGame.SurfaceBounceGI
     /// Supports time-sliced real-time 3D SH bounce updates + near-camera high-detail screen-space bounce.
     /// Strictly applies ONLY inside active SurfaceBounceVolume boxes.
     /// </summary>
-    [DisallowMultipleRendererFeature("Surface Bounce GI")]
+    [DisallowMultipleRendererFeature("DDGI Surface Bounce (Legacy)")]
     [SupportedOnRenderer(typeof(UniversalRendererData))]
     public class SurfaceBounceRendererFeature : ScriptableRendererFeature
     {

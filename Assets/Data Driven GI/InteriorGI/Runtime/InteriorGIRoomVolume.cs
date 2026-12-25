@@ -10,7 +10,7 @@ namespace FunGame.InteriorGI
     /// </summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]
-    [AddComponentMenu("Interior GI/Interior GI Room Volume")]
+    [AddComponentMenu("DDGI/Indirect Light Volume")]
     public class InteriorGIRoomVolume : MonoBehaviour
     {
         [Header("Room Bounds")]

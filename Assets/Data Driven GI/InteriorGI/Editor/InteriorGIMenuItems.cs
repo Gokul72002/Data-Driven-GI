@@ -5,37 +5,37 @@ namespace FunGame.InteriorGI.Editor
 {
     public static class InteriorGIMenuItems
     {
-        [MenuItem("GameObject/Light/Interior GI/Area Rect Light", false, 10)]
+        [MenuItem("GameObject/Light/DDGI/Area Rect Light", false, 10)]
         public static void CreateAreaLight(MenuCommand cmd)
         {
-            CreateLight("Interior Area Light", InteriorLightType.AreaRect, cmd);
+            CreateLight("DDGI Area Light", InteriorLightType.AreaRect, cmd);
         }
 
-        [MenuItem("GameObject/Light/Interior GI/Spot Light", false, 11)]
+        [MenuItem("GameObject/Light/DDGI/Spot Light", false, 11)]
         public static void CreateSpotLight(MenuCommand cmd)
         {
-            CreateLight("Interior Spot Light", InteriorLightType.Spot, cmd);
+            CreateLight("DDGI Spot Light", InteriorLightType.Spot, cmd);
         }
 
-        [MenuItem("GameObject/Light/Interior GI/Point Light", false, 12)]
+        [MenuItem("GameObject/Light/DDGI/Point Light", false, 12)]
         public static void CreatePointLight(MenuCommand cmd)
         {
-            CreateLight("Interior Point Light", InteriorLightType.Point, cmd);
+            CreateLight("DDGI Point Light", InteriorLightType.Point, cmd);
         }
 
-        [MenuItem("GameObject/Light/Interior GI/Room Irradiance Volume", false, 20)]
+        [MenuItem("GameObject/Light/DDGI/Indirect Light Volume", false, 20)]
         public static void CreateRoomVolume(MenuCommand cmd)
         {
-            GameObject go = new GameObject("Interior GI Room Volume");
+            GameObject go = new GameObject("Indirect Light Volume");
             GameObjectUtility.SetParentAndAlign(go, cmd.context as GameObject);
             go.AddComponent<InteriorGIRoomVolume>();
             if (SceneView.lastActiveSceneView != null)
                 go.transform.position = SceneView.lastActiveSceneView.pivot;
-            Undo.RegisterCreatedObjectUndo(go, "Create Interior GI Room Volume");
+            Undo.RegisterCreatedObjectUndo(go, "Create Indirect Light Volume");
             Selection.activeGameObject = go;
         }
 
-        [MenuItem("Tools/Interior GI/Rebuild All Cached GI", false, 100)]
+        [MenuItem("Tools/DDGI/Rebuild All Cached GI", false, 100)]
         public static void RebuildAllCachedGI()
         {
             InteriorGIManager.RefreshSceneRenderers(forceDirtyAll: true);

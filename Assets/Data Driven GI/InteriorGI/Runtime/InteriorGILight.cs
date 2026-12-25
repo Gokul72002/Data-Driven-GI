@@ -38,7 +38,7 @@ namespace FunGame.InteriorGI
     /// </summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]
-    [AddComponentMenu("Interior GI/Interior GI Light")]
+    [AddComponentMenu("DDGI/DDGI Light")]
     public class InteriorGILight : MonoBehaviour
     {
         [Header("Light Shape & Emission")]

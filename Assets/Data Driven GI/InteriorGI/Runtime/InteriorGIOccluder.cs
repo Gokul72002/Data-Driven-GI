@@ -8,7 +8,7 @@ namespace FunGame.InteriorGI
     /// </summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]
-    [AddComponentMenu("Interior GI/Interior GI Occluder")]
+    [AddComponentMenu("DDGI/DDGI Occluder")]
     public class InteriorGIOccluder : MonoBehaviour
     {
         public bool castShadow = true;

@@ -15779,76 +15779,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 2445307467393749851, guid: 70b893b991dcc2d4790d40e6d3fe6d66, type: 3}
   m_PrefabInstance: {fileID: 319368502}
   m_PrefabAsset: {fileID: 0}
---- !u!1 &321869883
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 321869885}
-  - component: {fileID: 321869884}
-  m_Layer: 0
-  m_Name: Sun
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 0
---- !u!114 &321869884
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 321869883}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 0bfece9b2fdbe574db8a03543acfecd5, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::FunGame.InteriorGI.InteriorGILight
-  lightType: 3
-  color: {r: 1, g: 0.94, b: 0.84, a: 1}
-  intensity: 5
-  range: 10
-  width: 1.4
-  height: 1.4
-  spotAngle: 120
-  spotSoftness: 0.45
-  barnDoorAngle: 89
-  barnDoorLength: 0.35
-  doubleSided: 0
-  directionalFramingMode: 1
-  directionalShadowDistance: 28
-  directionalUpdateThreshold: 0.33
-  sunAngularSoftness: 0.1
-  enableContactShadows: 0
-  contactShadowLength: 0.08
-  indirectIntensity: 1
-  bounceIntensity: 1.4
-  castShadows: 1
-  shadowEdgeMode: 1
-  shadowResolution: 4096
-  shadowBias: 0.012
-  shadowNormalBias: 0.035
-  shadowSoftness: 1
-  alwaysDynamic: 0
---- !u!4 &321869885
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 321869883}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0.84789836, y: -0, z: -0, w: 0.5301589}
-  m_LocalPosition: {x: -1.5248125, y: 9.02803, z: 6.58601}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 348740502}
-  m_LocalEulerAnglesHint: {x: 115.968, y: 0, z: 0}
 --- !u!1001 &322147304
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -16985,7 +16915,6 @@ Transform:
   - {fileID: 302924288}
   - {fileID: 2081122913}
   - {fileID: 853946311}
-  - {fileID: 321869885}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &349315552
