@@ -32,6 +32,14 @@ MonoBehaviour:
     shadowAtlasResolution: 4096
     shadowEdgeMode: 0
     maxDirtyLightUpdatesPerFrame: 4
+    enableUnifiedSurfaceBounce: 1
+    surfaceBounceMultiplier: 0.29
+    enableNearCameraDetail: 1
+    nearDetailDistance: 12
+    nearDetailFadeWidth: 1.14
+    nearDetailIntensity: 0.4
+    nearDetailWorldRadius: 0.485
+    nearDetailSaturation: 0.295
   m_ShadowAndRsmShader: {fileID: 4800000, guid: b916d55bdec8ccb429c3569fea3b3287, type: 3}
   m_VolumeBakeCompute: {fileID: 7200000, guid: b48b00820b001e54cb51a21890aa1b75, type: 3}
   m_EdgeAOShader: {fileID: 4800000, guid: 2bf7237d96141b94aa5285ba59fc07dd, type: 3}

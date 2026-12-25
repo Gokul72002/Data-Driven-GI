@@ -66,6 +66,37 @@ Shader "Hidden/InteriorGI/Composite"
             float4 _InteriorGI_CompositeParams; // x = directAOStrength, y = indirectAOStrength, z = skyAmbientKeep, w = specularBounceStrength
             float4 _InteriorGI_ShadowAtlasTexel; // xy = 1/atlasSize, zw = atlasSize
 
+            // Unified SurfaceBounceGI (reuses depth, normals, GBuffer0, worldPos & color copy in ONE pass!)
+            float4 _SBFlags;           // x = activeVolumeCount, y = useNearDetail, z = globalBounceMultiplier
+            float4 _SBNearDetailParams; // x = maxDist, y = fadeWidth, z = intensity, w = worldRadius
+            float4 _SBNearDetailExtra;  // x = saturation
+
+            TEXTURE3D(_SBVol0_L0); TEXTURE3D(_SBVol0_L1X); TEXTURE3D(_SBVol0_L1Y); TEXTURE3D(_SBVol0_L1Z);
+            float4x4 _SBVol0_WorldToNorm;
+            float4 _SBVol0_Params; // x = active, y = edgeBlendNorm, z = intensity, w = directionalContrast
+            float4 _SBVol0_Extra;  // x = normalOffset, yzw = grid dims
+
+            TEXTURE3D(_SBVol1_L0); TEXTURE3D(_SBVol1_L1X); TEXTURE3D(_SBVol1_L1Y); TEXTURE3D(_SBVol1_L1Z);
+            float4x4 _SBVol1_WorldToNorm;
+            float4 _SBVol1_Params;
+            float4 _SBVol1_Extra;
+
+            TEXTURE3D(_SBVol2_L0); TEXTURE3D(_SBVol2_L1X); TEXTURE3D(_SBVol2_L1Y); TEXTURE3D(_SBVol2_L1Z);
+            float4x4 _SBVol2_WorldToNorm;
+            float4 _SBVol2_Params;
+            float4 _SBVol2_Extra;
+
+            TEXTURE3D(_SBVol3_L0); TEXTURE3D(_SBVol3_L1X); TEXTURE3D(_SBVol3_L1Y); TEXTURE3D(_SBVol3_L1Z);
+            float4x4 _SBVol3_WorldToNorm;
+            float4 _SBVol3_Params;
+            float4 _SBVol3_Extra;
+
+            static const float2 k_SBNearSpiral[6] =
+            {
+                float2( 1.000,  0.000), float2( 0.500,  0.866), float2(-0.500,  0.866),
+                float2(-1.000,  0.000), float2(-0.500, -0.866), float2( 0.500, -0.866)
+            };
+
             static const float2 k_ShadowDiag4[4] =
             {
                 float2( 0.7071,  0.7071),
@@ -675,6 +706,175 @@ Shader "Hidden/InteriorGI/Composite"
                 return (diffuseTerm + specTerm) * radiance;
             }
 
+            half3 BoostSBSaturation(half3 rgb, half sat)
+            {
+                half luma = dot(rgb, half3(0.2126h, 0.7152h, 0.0722h));
+                return max(half3(0, 0, 0), lerp(luma.xxx, rgb, sat));
+            }
+
+            float ComputeSBBoxEdgeWeight(float3 uvw, float edgeBlend)
+            {
+                if (any(uvw <= 0.0) || any(uvw >= 1.0))
+                    return 0.0;
+                float3 d = min(uvw, 1.0 - uvw);
+                float minD = min(d.x, min(d.y, d.z));
+                return smoothstep(0.0, max(edgeBlend, 0.02), minD);
+            }
+
+            half3 EvalSBBounceSH(half3 l0, half3 l1x, half3 l1y, half3 l1z, half3 n, half contrast)
+            {
+                half3 r0 = max(l0, half3(0, 0, 0));
+                half3 r1 = l1x * n.x + l1y * n.y + l1z * n.z;
+                half3 lenL1 = sqrt(l1x * l1x + l1y * l1y + l1z * l1z + half(1e-5h));
+                half3 q = half(0.5h) * (half(1.0h) + clamp(r1 / lenL1, half(-1.0h), half(1.0h)));
+                half3 a = saturate((lenL1 / max(r0, half(1e-4h))) * contrast);
+                half3 s = q * q * (half(3.0h) - half(2.0h) * q);
+                half3 lobe = pow(max(s, half3(1e-5h, 1e-5h, 1e-5h)), max(contrast * half(0.92h), half(0.5h)));
+                half3 sh = r0 * (half(1.0h) - a * half(0.82h)) + r0 * a * (lobe * half(1.88h));
+                return max(half3(0, 0, 0), sh);
+            }
+
+            bool IsNearAnySBVolume(float3 worldPos)
+            {
+                if (_SBVol0_Params.x > 0.5)
+                {
+                    float3 uvw = mul(_SBVol0_WorldToNorm, float4(worldPos, 1.0)).xyz;
+                    if (all(uvw >= -0.20) && all(uvw <= 1.20)) return true;
+                }
+                if (_SBVol1_Params.x > 0.5)
+                {
+                    float3 uvw = mul(_SBVol1_WorldToNorm, float4(worldPos, 1.0)).xyz;
+                    if (all(uvw >= -0.20) && all(uvw <= 1.20)) return true;
+                }
+                if (_SBVol2_Params.x > 0.5)
+                {
+                    float3 uvw = mul(_SBVol2_WorldToNorm, float4(worldPos, 1.0)).xyz;
+                    if (all(uvw >= -0.20) && all(uvw <= 1.20)) return true;
+                }
+                if (_SBVol3_Params.x > 0.5)
+                {
+                    float3 uvw = mul(_SBVol3_WorldToNorm, float4(worldPos, 1.0)).xyz;
+                    if (all(uvw >= -0.20) && all(uvw <= 1.20)) return true;
+                }
+                return false;
+            }
+
+            half3 EvaluateSBNearCameraBounce(float2 uv, float3 centerPosWS, half3 centerN, float linearEyeDepth)
+            {
+                float maxDist = _SBNearDetailParams.x;
+                float fadeWidth = max(_SBNearDetailParams.y, 0.1);
+                float distFade = 1.0 - smoothstep(max(0.0, maxDist - fadeWidth), maxDist, linearEyeDepth);
+                if (distFade <= 1e-4)
+                    return 0;
+
+                float worldRadius = _SBNearDetailParams.w;
+                float worldRadiusMax = worldRadius * 1.4;
+                float invWorldRadiusMax = rcp(max(worldRadiusMax, 0.01));
+                float worldRadiusMaxSq = worldRadiusMax * worldRadiusMax;
+                float projScale = max(abs(_InteriorGI_GPUProj[1][1]), 0.5);
+                float uvRadius = clamp((worldRadius * projScale) / max(linearEyeDepth * 2.0, 0.15), 0.008, 0.14);
+
+                half3 bounceSum = 0;
+                half weightSum = 0;
+
+                [unroll]
+                for (int i = 0; i < 6; i++)
+                {
+                    float2 dir = k_SBNearSpiral[i];
+                    [unroll]
+                    for (int step = 1; step <= 2; step++)
+                    {
+                        float fracR = (step == 1) ? 0.45 : 0.90;
+                        float2 sUV = uv + dir * (uvRadius * fracR);
+                        if (any(sUV <= 0.002) || any(sUV >= 0.998))
+                            continue;
+
+                        float sDepth = SAMPLE_TEXTURE2D_X_LOD(_CameraDepthTexture, sampler_PointClamp, sUV, 0).r;
+                        #if UNITY_REVERSED_Z
+                        if (sDepth <= 1e-5) continue;
+                        #else
+                        if (sDepth >= 0.99999) continue;
+                        #endif
+
+                        float3 sPosWS = ComputeWorldSpacePosition(sUV, sDepth, _InteriorGI_InvViewProj);
+                        float3 delta = sPosWS - centerPosWS;
+                        float dSq = dot(delta, delta);
+                        if (dSq <= 0.0004 || dSq >= worldRadiusMaxSq)
+                            continue;
+
+                        float invD = rsqrt(dSq);
+                        float dLen = dSq * invD;
+                        half3 toSample = half3(delta * invD);
+                        half recvCos = saturate(dot(centerN, toSample) - half(0.04h));
+                        if (recvCos <= half(1e-4h))
+                            continue;
+
+                        uint2 sCoord = uint2(clamp(sUV * _ScreenParams.xy, float2(0, 0), _ScreenParams.xy - 1.0));
+                        half3 sN = half3(UnpackGBuffers(sCoord).normalWS);
+                        half emitCos = saturate(dot(sN, -toSample) * half(0.85h) + half(0.15h));
+
+                        half distNorm = half(saturate(dLen * invWorldRadiusMax));
+                        half prox = (half(1.0h) - distNorm);
+                        half silhouetteFade = half(1.0h) - smoothstep(half(0.62h), half(0.98h), distNorm);
+                        half w = recvCos * emitCos * (prox * prox) * silhouetteFade;
+
+                        half3 sCol = min(SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, sUV, 0).rgb, half3(8.0h, 8.0h, 8.0h));
+                        bounceSum += sCol * w;
+                        weightSum += w;
+                    }
+                }
+
+                if (weightSum <= half(1e-4h))
+                    return 0;
+
+                half3 nearRGB = BoostSBSaturation(bounceSum * half(0.2h), half(max(_SBNearDetailExtra.x, 0.0)));
+                return nearRGB * half(_SBNearDetailParams.z * distFade);
+            }
+
+            #define EVAL_UNIFIED_SB_VOL(idx) \
+            if (_SBVol##idx##_Params.x > 0.5) \
+            { \
+                float3 uvw = mul(_SBVol##idx##_WorldToNorm, float4(worldPos + float3(normalWS) * _SBVol##idx##_Extra.x, 1.0)).xyz; \
+                float w = ComputeSBBoxEdgeWeight(uvw, _SBVol##idx##_Params.y); \
+                if (w > 1e-4) \
+                { \
+                    half3 l0, l1x, l1y, l1z; \
+                    SampleVolumeSmooth(TEXTURE3D_ARGS(_SBVol##idx##_L0, sampler_LinearClamp), _SBVol##idx##_L1X, _SBVol##idx##_L1Y, _SBVol##idx##_L1Z, uvw, max(_SBVol##idx##_Extra.yzw, 1.0), l0, l1x, l1y, l1z); \
+                    accumBounce += EvalSBBounceSH(l0, l1x, l1y, l1z, normalWS, half(_SBVol##idx##_Params.w)) * half(_SBVol##idx##_Params.z * w); \
+                    totalWeight += w; \
+                } \
+            }
+
+            half3 EvaluateUnifiedSurfaceBounce(float2 uv, float3 worldPos, half3 normalWS, float depth, half3 baseColor)
+            {
+                if (!IsNearAnySBVolume(worldPos))
+                    return 0;
+
+                half3 accumBounce = 0;
+                float totalWeight = 0.0;
+
+                EVAL_UNIFIED_SB_VOL(0)
+                EVAL_UNIFIED_SB_VOL(1)
+                EVAL_UNIFIED_SB_VOL(2)
+                EVAL_UNIFIED_SB_VOL(3)
+
+                if (totalWeight <= 1e-4)
+                    return 0;
+
+                half3 bounceIrradiance = accumBounce * half(rcp(max(totalWeight, 1.0)));
+
+                if (_SBFlags.y > 0.5)
+                {
+                    float eyeDepth = LinearEyeDepth(depth, _ZBufferParams);
+                    if (eyeDepth < _SBNearDetailParams.x)
+                    {
+                        bounceIrradiance += EvaluateSBNearCameraBounce(uv, worldPos, normalWS, eyeDepth) * half(saturate(totalWeight));
+                    }
+                }
+
+                return max(half3(0, 0, 0), bounceIrradiance * baseColor);
+            }
+
             half4 FragComposite(Varyings input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -745,6 +945,14 @@ Shader "Hidden/InteriorGI/Composite"
                 }
 
                 finalColor += customDirect * directAO;
+
+                // Unified SurfaceBounceGI (0 extra fullscreen passes, reuses depth/normal/worldPos/GBuffer0/colorCopy)
+                if (_SBFlags.x > 0.5 && _ScreenParams.x >= 128.0)
+                {
+                    half3 sbBounce = EvaluateUnifiedSurfaceBounce(uv, worldPos, half3(normalWS), depth, gbuf.baseColor);
+                    finalColor += sbBounce;
+                }
+
                 return half4(finalColor, sceneColor.a);
             }
             ENDHLSL

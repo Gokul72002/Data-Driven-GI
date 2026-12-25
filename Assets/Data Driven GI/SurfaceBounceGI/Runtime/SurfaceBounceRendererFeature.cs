@@ -75,7 +75,7 @@ namespace FunGame.SurfaceBounceGI
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
-            if (IsCapturingProbes)
+            if (IsCapturingProbes || FunGame.InteriorGI.InteriorGIRendererFeature.UnifiedBounceCompositeActive)
                 return;
 
             CameraType camType = renderingData.cameraData.cameraType;

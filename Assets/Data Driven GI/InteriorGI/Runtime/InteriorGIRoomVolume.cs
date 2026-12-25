@@ -17,9 +17,14 @@ namespace FunGame.InteriorGI
         public Vector3 size = new Vector3(12f, 5f, 12f);
 
         [Header("Voxel Resolution")]
+        [Tooltip("When enabled, probe count automatically increases/decreases as you resize the volume based on Voxel Spacing (up to safe GPU limits).")]
+        public bool autoScaleProbesWithSize = true;
         [Tooltip("Approximate distance between GI probes in meters. Lower = sharper bounce, higher = faster.")]
-        [Range(0.25f, 2.0f)] public float voxelSpacing = 0.65f;
-        [Range(4, 24)] public int maxResolutionPerAxis = 20;
+        [Range(0.25f, 4.0f)] public float voxelSpacing = 0.65f;
+        [Tooltip("Maximum probes per axis when Auto-Scale is off, or safety cap per axis when Auto-Scale is on.")]
+        [Range(4, 32)] public int maxResolutionPerAxis = 24;
+        [Tooltip("Safety ceiling for total voxels inside one volume to prevent accidental GPU VRAM spikes on huge boxes.")]
+        [Range(512, 32768)] public int maxTotalVoxels = 16384;
 
         [Header("Indirect & Bounce Quality")]
         [Min(0f)] public float indirectBoost = 1.0f;
@@ -120,9 +125,21 @@ namespace FunGame.InteriorGI
         private Vector3Int ComputeGridResolution()
         {
             float step = Mathf.Max(0.25f, voxelSpacing);
-            int rx = Mathf.Clamp(Mathf.CeilToInt(size.x / step), 4, maxResolutionPerAxis);
-            int ry = Mathf.Clamp(Mathf.CeilToInt(size.y / step), 4, maxResolutionPerAxis);
-            int rz = Mathf.Clamp(Mathf.CeilToInt(size.z / step), 4, maxResolutionPerAxis);
+            int axisCap = autoScaleProbesWithSize ? Mathf.Max(maxResolutionPerAxis, 24) : maxResolutionPerAxis;
+            int rx = Mathf.Clamp(Mathf.CeilToInt(size.x / step), 4, axisCap);
+            int ry = Mathf.Clamp(Mathf.CeilToInt(size.y / step), 4, axisCap);
+            int rz = Mathf.Clamp(Mathf.CeilToInt(size.z / step), 4, axisCap);
+
+            // Safety budget: if volume grows very large, gently scale axes proportionally instead of freezing the GPU
+            long total = (long)rx * ry * rz;
+            int budget = Mathf.Max(512, maxTotalVoxels);
+            if (total > budget)
+            {
+                float scale = Mathf.Pow((float)budget / total, 1f / 3f);
+                rx = Mathf.Max(4, Mathf.FloorToInt(rx * scale));
+                ry = Mathf.Max(4, Mathf.FloorToInt(ry * scale));
+                rz = Mathf.Max(4, Mathf.FloorToInt(rz * scale));
+            }
             return new Vector3Int(rx, ry, rz);
         }
 

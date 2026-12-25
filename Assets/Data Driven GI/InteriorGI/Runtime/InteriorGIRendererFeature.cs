@@ -61,12 +61,26 @@ namespace FunGame.InteriorGI
         [Header("Cache Budgeting")]
         [Tooltip("Maximum dirty lights to re-render per frame (0 = unlimited). Helps prevent frame spikes if many objects move simultaneously.")]
         [Range(0, 8)] public int maxDirtyLightUpdatesPerFrame = 4;
+
+        [Header("Unified Surface Bounce GI (Single-Pass)")]
+        [Tooltip("Evaluates SurfaceBounceVolume color bleeding inside this single composite pass (eliminates duplicate fullscreen reads).")]
+        public bool enableUnifiedSurfaceBounce = true;
+        [Range(0f, 4f)] public float surfaceBounceMultiplier = 1.0f;
+        [Tooltip("Adds deterministic near-camera screen-space bounce reusing the existing HDR color copy.")]
+        public bool enableNearCameraDetail = true;
+        [Range(1f, 30f)] public float nearDetailDistance = 12.0f;
+        [Range(0.5f, 10f)] public float nearDetailFadeWidth = 3.0f;
+        [Range(0f, 3f)] public float nearDetailIntensity = 1.2f;
+        [Range(0.2f, 2.5f)] public float nearDetailWorldRadius = 1.0f;
+        [Range(0f, 2.5f)] public float nearDetailSaturation = 1.35f;
     }
 
     [DisallowMultipleRendererFeature("Interior GI")]
     [SupportedOnRenderer(typeof(UniversalRendererData))]
     public class InteriorGIRendererFeature : ScriptableRendererFeature
     {
+        public static bool UnifiedBounceCompositeActive = false;
+
         [SerializeField] private InteriorGISettings m_Settings = new InteriorGISettings();
 
         [Header("Internal Shaders (Auto-assigned)")]
@@ -147,6 +161,7 @@ namespace FunGame.InteriorGI
                 return;
 
             bool isProbeCapture = FunGame.SurfaceBounceGI.SurfaceBounceRendererFeature.IsCapturingProbes;
+            UnifiedBounceCompositeActive = m_Settings != null && m_Settings.enableUnifiedSurfaceBounce;
             if (!isProbeCapture)
                 InteriorGIManager.UpdateDirtyTracking();
 
@@ -158,6 +173,7 @@ namespace FunGame.InteriorGI
 
         protected override void Dispose(bool disposing)
         {
+            UnifiedBounceCompositeActive = false;
             m_Pass?.Dispose();
             m_Pass = null;
             CoreUtils.Destroy(m_ShadowRsmMat); m_ShadowRsmMat = null;
@@ -278,6 +294,30 @@ namespace FunGame.InteriorGI
         private static readonly int s_Vol1WorldToNormId = Shader.PropertyToID("_Vol1_WorldToNorm");
         private static readonly int s_Vol1ParamsId = Shader.PropertyToID("_Vol1_Params");
         private static readonly int s_Vol1DimsId = Shader.PropertyToID("_Vol1_Dims");
+
+        // Unified SurfaceBounceGI property IDs
+        private const int MaxSBVolumes = 4;
+        private static readonly int s_SBFlagsId = Shader.PropertyToID("_SBFlags");
+        private static readonly int s_SBNearDetailParamsId = Shader.PropertyToID("_SBNearDetailParams");
+        private static readonly int s_SBNearDetailExtraId = Shader.PropertyToID("_SBNearDetailExtra");
+        private static readonly int[] s_SBVolL0 = { Shader.PropertyToID("_SBVol0_L0"), Shader.PropertyToID("_SBVol1_L0"), Shader.PropertyToID("_SBVol2_L0"), Shader.PropertyToID("_SBVol3_L0") };
+        private static readonly int[] s_SBVolL1X = { Shader.PropertyToID("_SBVol0_L1X"), Shader.PropertyToID("_SBVol1_L1X"), Shader.PropertyToID("_SBVol2_L1X"), Shader.PropertyToID("_SBVol3_L1X") };
+        private static readonly int[] s_SBVolL1Y = { Shader.PropertyToID("_SBVol0_L1Y"), Shader.PropertyToID("_SBVol1_L1Y"), Shader.PropertyToID("_SBVol2_L1Y"), Shader.PropertyToID("_SBVol3_L1Y") };
+        private static readonly int[] s_SBVolL1Z = { Shader.PropertyToID("_SBVol0_L1Z"), Shader.PropertyToID("_SBVol1_L1Z"), Shader.PropertyToID("_SBVol2_L1Z"), Shader.PropertyToID("_SBVol3_L1Z") };
+        private static readonly int[] s_SBVolMat = { Shader.PropertyToID("_SBVol0_WorldToNorm"), Shader.PropertyToID("_SBVol1_WorldToNorm"), Shader.PropertyToID("_SBVol2_WorldToNorm"), Shader.PropertyToID("_SBVol3_WorldToNorm") };
+        private static readonly int[] s_SBVolParams = { Shader.PropertyToID("_SBVol0_Params"), Shader.PropertyToID("_SBVol1_Params"), Shader.PropertyToID("_SBVol2_Params"), Shader.PropertyToID("_SBVol3_Params") };
+        private static readonly int[] s_SBVolExtra = { Shader.PropertyToID("_SBVol0_Extra"), Shader.PropertyToID("_SBVol1_Extra"), Shader.PropertyToID("_SBVol2_Extra"), Shader.PropertyToID("_SBVol3_Extra") };
+
+        private struct SBVolSlotData
+        {
+            public Texture l0, l1x, l1y, l1z;
+            public Matrix4x4 worldToNorm;
+            public Vector4 paramsVec;
+            public Vector4 extraVec;
+        }
+
+        private readonly SBVolSlotData[] m_SBSlotBuffer = new SBVolSlotData[MaxSBVolumes];
+        private readonly List<FunGame.SurfaceBounceGI.SurfaceBounceVolume> m_VisibleSBVolumes = new List<FunGame.SurfaceBounceGI.SurfaceBounceVolume>(MaxSBVolumes);
 
         private static readonly int s_LightOriginRangeId = Shader.PropertyToID("_LightOriginRange");
         private static readonly int s_ShadowBiasParamsId = Shader.PropertyToID("_ShadowBiasParams");
@@ -845,6 +885,11 @@ namespace FunGame.InteriorGI
             public Matrix4x4 vol1WorldToNorm;
             public Vector4 vol1Params;
             public Vector4 vol1Dims;
+
+            public Vector4 sbFlags;
+            public Vector4 sbNearParams;
+            public Vector4 sbNearExtra;
+            public SBVolSlotData[] sbSlots;
         }
 
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
@@ -864,8 +909,28 @@ namespace FunGame.InteriorGI
 
             bool runAO = !m_IsProbeCapture && m_Settings.aoIntensity > 0.001f;
 
+            // Gather visible unified SurfaceBounceVolumes (reusing camera frustum planes!)
+            m_VisibleSBVolumes.Clear();
+            bool useUnifiedSB = !m_IsProbeCapture && m_Settings.enableUnifiedSurfaceBounce;
+            if (useUnifiedSB)
+            {
+                var allSB = FunGame.SurfaceBounceGI.SurfaceBounceVolume.ActiveVolumes;
+                for (int i = 0; i < allSB.Count; i++)
+                {
+                    var v = allSB[i];
+                    if (v == null || !v.isActiveAndEnabled || !v.HasBakedData || v.volumeL0 == null || !v.volumeL0.IsCreated())
+                        continue;
+                    if (GeometryUtility.TestPlanesAABB(m_FrustumPlanes, v.WorldBounds))
+                    {
+                        m_VisibleSBVolumes.Add(v);
+                        if (m_VisibleSBVolumes.Count >= MaxSBVolumes)
+                            break;
+                    }
+                }
+            }
+
             // Zero-cost early-out when nothing is visible and AO is disabled
-            if (!runAO && m_VisibleLights.Count == 0 && m_VisibleVolumes.Count == 0 && m_DirtyLights.Count == 0 && m_DirtyVolumes.Count == 0)
+            if (!runAO && m_VisibleLights.Count == 0 && m_VisibleVolumes.Count == 0 && m_VisibleSBVolumes.Count == 0 && m_DirtyLights.Count == 0 && m_DirtyVolumes.Count == 0)
                 return;
 
             // 1. Cache Update Pass (ONLY recorded when lights/objects/volumes actually moved, never recursively inside probe capture!)
@@ -1080,6 +1145,49 @@ namespace FunGame.InteriorGI
                 AssignVolumeData(0, compData);
                 AssignVolumeData(1, compData);
 
+                // Populate unified SurfaceBounceGI slots (zero extra fullscreen pass or color copy!)
+                bool useNearDetail = m_VisibleSBVolumes.Count > 0 && m_Settings.enableNearCameraDetail && m_Settings.nearDetailIntensity > 0.001f;
+                float sbGlobalMult = m_Settings.surfaceBounceMultiplier;
+                for (int i = 0; i < MaxSBVolumes; i++)
+                {
+                    if (i < m_VisibleSBVolumes.Count)
+                    {
+                        var v = m_VisibleSBVolumes[i];
+                        float minDim = Mathf.Max(0.25f, Mathf.Min(v.size.x, Mathf.Min(v.size.y, v.size.z)));
+                        float edgeNorm = Mathf.Clamp(v.edgeBlendDistance / minDim, 0.02f, 0.5f);
+                        Vector3Int gr = v.GridResolution;
+                        m_SBSlotBuffer[i] = new SBVolSlotData
+                        {
+                            l0 = v.volumeL0,
+                            l1x = v.volumeL1X,
+                            l1y = v.volumeL1Y,
+                            l1z = v.volumeL1Z,
+                            worldToNorm = v.WorldToVolumeNormalized,
+                            paramsVec = new Vector4(1f, edgeNorm, v.bounceIntensity * sbGlobalMult, v.directionalContrast),
+                            extraVec = new Vector4(v.normalOffset, gr.x, gr.y, gr.z)
+                        };
+                    }
+                    else
+                    {
+                        m_SBSlotBuffer[i] = new SBVolSlotData
+                        {
+                            l0 = m_FallbackTex3D,
+                            l1x = m_FallbackTex3D,
+                            l1y = m_FallbackTex3D,
+                            l1z = m_FallbackTex3D,
+                            worldToNorm = Matrix4x4.identity,
+                            paramsVec = Vector4.zero,
+                            extraVec = Vector4.zero
+                        };
+                    }
+                }
+                compData.sbFlags = new Vector4(m_VisibleSBVolumes.Count, useNearDetail ? 1f : 0f, sbGlobalMult, 0f);
+                compData.sbNearParams = useNearDetail
+                    ? new Vector4(m_Settings.nearDetailDistance, Mathf.Max(0.1f, m_Settings.nearDetailFadeWidth), m_Settings.nearDetailIntensity, m_Settings.nearDetailWorldRadius)
+                    : Vector4.zero;
+                compData.sbNearExtra = useNearDetail ? new Vector4(m_Settings.nearDetailSaturation, 0f, 0f, 0f) : Vector4.zero;
+                compData.sbSlots = m_SBSlotBuffer;
+
                 builder.UseTexture(compData.colorCopy, AccessFlags.Read);
                 builder.UseTexture(compData.gBuffer0, AccessFlags.Read);
                 builder.UseTexture(compData.gBuffer1, AccessFlags.Read);
@@ -1122,6 +1230,21 @@ namespace FunGame.InteriorGI
                     data.mpb.SetMatrix(s_Vol1WorldToNormId, data.vol1WorldToNorm);
                     data.mpb.SetVector(s_Vol1ParamsId, data.vol1Params);
                     data.mpb.SetVector(s_Vol1DimsId, data.vol1Dims);
+
+                    data.mpb.SetVector(s_SBFlagsId, data.sbFlags);
+                    data.mpb.SetVector(s_SBNearDetailParamsId, data.sbNearParams);
+                    data.mpb.SetVector(s_SBNearDetailExtraId, data.sbNearExtra);
+                    for (int i = 0; i < MaxSBVolumes; i++)
+                    {
+                        var s = data.sbSlots[i];
+                        data.mpb.SetTexture(s_SBVolL0[i], s.l0);
+                        data.mpb.SetTexture(s_SBVolL1X[i], s.l1x);
+                        data.mpb.SetTexture(s_SBVolL1Y[i], s.l1y);
+                        data.mpb.SetTexture(s_SBVolL1Z[i], s.l1z);
+                        data.mpb.SetMatrix(s_SBVolMat[i], s.worldToNorm);
+                        data.mpb.SetVector(s_SBVolParams[i], s.paramsVec);
+                        data.mpb.SetVector(s_SBVolExtra[i], s.extraVec);
+                    }
 
                     context.cmd.DrawProcedural(Matrix4x4.identity, data.material, 0, MeshTopology.Triangles, 3, 1, data.mpb);
                 });

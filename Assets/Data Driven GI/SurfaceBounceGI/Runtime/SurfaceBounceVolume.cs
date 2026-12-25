@@ -81,9 +81,14 @@ namespace FunGame.SurfaceBounceGI
         public Vector3 size = new Vector3(6f, 4f, 8f);
 
         [Header("Probe Grid Settings")]
+        [Tooltip("When enabled, bounce probe count automatically increases/decreases as you resize the volume based on Probe Spacing (up to safe GPU limits).")]
+        public bool autoScaleProbesWithSize = true;
         [Tooltip("Distance between bounce probes in meters. Lower = tighter color bleed, higher = faster bake.")]
         [Range(0.5f, 4.0f)] public float probeSpacing = 1.6f;
-        [Range(2, 12)] public int maxProbesPerAxis = 8;
+        [Tooltip("Maximum probes per axis when Auto-Scale is off, or safety cap per axis when Auto-Scale is on.")]
+        [Range(2, 16)] public int maxProbesPerAxis = 12;
+        [Tooltip("Safety ceiling for total real-time bounce probes inside one volume.")]
+        [Range(64, 4096)] public int maxTotalProbes = 1728;
         [Tooltip("Resolution per cubemap face when capturing real scene bounce colors.")]
         public BounceProbeResolution probeResolution = BounceProbeResolution.Res16;
         [Tooltip("Layers captured by bounce probes (exclude UI / invisible triggers).")]
@@ -254,11 +259,21 @@ namespace FunGame.SurfaceBounceGI
         public Vector3Int ComputeGridResolution()
         {
             float step = Mathf.Max(0.5f, probeSpacing);
-            return new Vector3Int(
-                Mathf.Clamp(Mathf.CeilToInt(size.x / step), 2, maxProbesPerAxis),
-                Mathf.Clamp(Mathf.CeilToInt(size.y / step), 2, maxProbesPerAxis),
-                Mathf.Clamp(Mathf.CeilToInt(size.z / step), 2, maxProbesPerAxis)
-            );
+            int axisCap = autoScaleProbesWithSize ? Mathf.Max(maxProbesPerAxis, 12) : maxProbesPerAxis;
+            int rx = Mathf.Clamp(Mathf.CeilToInt(size.x / step), 2, axisCap);
+            int ry = Mathf.Clamp(Mathf.CeilToInt(size.y / step), 2, axisCap);
+            int rz = Mathf.Clamp(Mathf.CeilToInt(size.z / step), 2, axisCap);
+
+            long total = (long)rx * ry * rz;
+            int budget = Mathf.Max(64, maxTotalProbes);
+            if (total > budget)
+            {
+                float scale = Mathf.Pow((float)budget / total, 1f / 3f);
+                rx = Mathf.Max(2, Mathf.FloorToInt(rx * scale));
+                ry = Mathf.Max(2, Mathf.FloorToInt(ry * scale));
+                rz = Mathf.Max(2, Mathf.FloorToInt(rz * scale));
+            }
+            return new Vector3Int(rx, ry, rz);
         }
 
         private void AssignComputeShader()
