@@ -1,8 +1,8 @@
 ﻿<Solution>
   <Project Path="Unity.BuildingBlocks.Gameplay.Editor.csproj" />
+  <Project Path="Assembly-CSharp.csproj" />
   <Project Path="Assembly-CSharp-Editor.csproj" />
   <Project Path="Unity.BuildingBlocks.Gameplay.Interactions.csproj" />
-  <Project Path="Assembly-CSharp.csproj" />
   <Project Path="Unity.BuildingBlocks.Gameplay.Core.csproj" />
   <Project Path="Unity.BuildingBlocks.Gameplay.Character.csproj" />
   <Project Path="Unity.BuildingBlocks.Gameplay.UGUI.csproj" />

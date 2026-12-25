@@ -14,20 +14,20 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FunGame.InteriorGI.InteriorGIRendererFeature
   m_Active: 1
   m_Settings:
-    aoIntensity: 0.39
+    aoIntensity: 0.11
     aoWorldRadius: 2.5
     aoFalloff: 0.89
     edgeCreaseBoost: 2.75
-    downsampleAO: 0
+    downsampleAO: 1
     blurDepthSensitivity: 9.81
     blurNormalPower: 14
-    indirectBounceIntensity: 1.8
-    bounceColorSaturation: 1.4
-    indirectRoomFill: 0.12
-    giDirectionalContrast: 1.35
+    indirectBounceIntensity: 2.33
+    bounceColorSaturation: 2.5
+    indirectRoomFill: 0
+    giDirectionalContrast: 2.5
     directAOStrength: 0.299
     indirectAOStrength: 1
-    skyAmbientKeep: 0
+    skyAmbientKeep: 0.025
     specularBounceStrength: 0.75
     shadowAtlasResolution: 4096
     shadowEdgeMode: 0
@@ -52,7 +52,7 @@ MonoBehaviour:
   m_Settings:
     globalBounceMultiplier: 0.29
     enableNearCameraDetail: 1
-    nearDetailDistance: 30
+    nearDetailDistance: 12
     nearDetailFadeWidth: 1.14
     nearDetailIntensity: 0.4
     nearDetailWorldRadius: 0.485
