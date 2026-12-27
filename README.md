@@ -1,6 +1,6 @@
 # Data Driven GI - Still on Working 
 
-A custom, event-driven, UV-free Global Illumination and localized color-bounce lighting system for **Unity 6.3 URP (Deferred Render Graph)** — engineered for both **PC/Editor responsiveness** and **Android/mobile GPUs**.
+A custom, event-driven, UV-free Global Illumination and localized color-bounce lighting system for **Unity URP (Deferred Render Graph)** — engineered for both **PC/Editor responsiveness** and **Android/mobile GPUs**.
 
 > **Roadmap:** Built toward precomputed lighting scenarios and smooth time-of-day blending for real-time-looking interiors without UV2 light baking.
 
